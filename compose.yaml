@@ -1,0 +1,76 @@
+name: mirza-ir
+services:
+  db:
+    image: ${REGISTRY}/library/mariadb:11.4
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      MARIADB_DATABASE: mirza
+      MARIADB_USER: mirza
+      MARIADB_ROOT_PASSWORD_FILE: /run/root-password
+      MARIADB_PASSWORD_FILE: /run/user-password
+    command: [--innodb-buffer-pool-size=64M, --max-connections=25, --performance-schema=OFF, --character-set-server=utf8mb4, --collation-server=utf8mb4_unicode_ci]
+    volumes:
+      - db:/var/lib/mysql
+      - ${STATE}/root-password:/run/root-password:ro
+      - ${STATE}/user-password:/run/user-password:ro
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 4s
+      retries: 36
+  mirza-ir-web:
+    image: mirza-ir-web:0.1
+    build:
+      context: .
+      args:
+        REGISTRY: ${REGISTRY}
+    restart: unless-stopped
+    mem_limit: 320m
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ${STATE}/app:/run/mirza:ro
+      - storage:/var/www/html/storage
+    networks:
+      private: {}
+      edge:
+        aliases: [mirza-ir-web]
+      outbound: {}
+  proxy:
+    profiles: [xray]
+    image: ghcr.io/xtls/xray-core:26.11.9
+    command: ["run", "-config", "/etc/mirza-xray.json"]
+    network_mode: service:mirza-ir-web
+    user: "65532:65532"
+    cap_drop: [ALL]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    mem_limit: 96m
+    volumes:
+      - ${STATE}/xray.json:/etc/mirza-xray.json:ro
+  edge-server:
+    profiles: [standalone]
+    image: ${REGISTRY}/library/caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    networks: [edge]
+    volumes:
+      - ${STATE}/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certs:/data
+      - caddy-config:/config
+networks:
+  private:
+    internal: true
+  outbound: {}
+  edge:
+    external: true
+    name: ${EDGE_NETWORK}
+volumes:
+  db: {}
+  storage: {}
+  certs: {}
+  caddy-config: {}
