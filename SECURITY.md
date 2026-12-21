@@ -1,11 +1,13 @@
-# Security reports
+# Security
 
-Use GitHub private vulnerability reporting under Security when available. Otherwise request a private contact channel without posting sensitive details.
+Use GitHub private vulnerability reporting when available. Otherwise request a private contact channel. Never publish tokens, VLESS links, passwords, session cookies, backups or private logs. Replace exposed credentials. The connector displays the link during input and replacement.
 
-Keep bot tokens, VLESS links, passwords, subscription IDs, user data, session cookies and backups out of issues, screenshots and commits. Revoke exposed credentials at the issuing service and update the installation. Never commit the state directory.
+Use a dedicated host and trusted infrastructure. Review the helper and [original MirzaBot installer](https://github.com/mahdiMGF2/mirzabot) before running as root. The upstream script can update itself and manage packages, web services, databases and firewall settings. Its printed SHA-256 identifies the initial download only. The connector checks Xray against the digest published with the same release. Review upstream changes before updating.
 
-Use only infrastructure you are authorized to manage. The web panel is optional. Restrict payment and sales panel access separately. The proxy listens on container loopback. Use trusted configurations and registries. The Docker edition application commit is pinned, but image tags can change. Test and pin image digests for sensitive deployments.
+## Host changes
 
-This installer is independent of the upstream MirzaBot developers.
-
-The native path runs the upstream installer as root and trusts upstream self-updates. Only use it on a fresh, dedicated host. Its optional Xray tunnel affects Telegram API traffic for the entire host. Inspect both projects before enabling it. Check the actual route after firewall, DNS and system updates. Keep /etc/mirza-connect private.
+- The checkout lives under `/opt/mirza-connect`. Keep it root-owned. Keep `/etc/mirza-connect` private. It contains the saved link and a hosts snapshot. Xray runs as a dynamic systemd user with a systemd credential.
+- A tagged hosts entry maps `api.telegram.org` to `127.77.0.1`. The nftables table `ip mirza_connect` directs local TCP 443 traffic for that IP to a loopback Xray tunnel on port 19081. The tunnel forwards TLS without installing a certificate.
+- The route affects all host applications using system DNS for this hostname. Containers, custom DNS and hardcoded addresses may bypass it. Incoming webhooks, GitHub and package downloads need independent connectivity.
+- The units are `mirza-connect-xray.service` and `mirza-connect-route.service`. Run `mirza-connect status` after firewall or DNS changes. Never flush the entire firewall to troubleshoot this route.
+- Before uninstalling, save anything you need outside the checkout, including local Git branches and the original link. Removing the tunnel may interrupt Telegram access. Shared packages and system logs remain.

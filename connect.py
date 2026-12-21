@@ -2,6 +2,7 @@
 """Independent Telegram transport for a native MirzaBot installation."""
 import argparse
 import fcntl
+import filecmp
 import gzip
 import hashlib
 import io
@@ -145,7 +146,7 @@ def prepare_binary_dir(create=False):
     BIN.chmod(0o755)
 
 
-def install_binary():
+def install_binary(destination=None):
     arch = {'x86_64': '64', 'aarch64': 'arm64-v8a'}.get(platform.machine())
     require(arch, 'Xray setup supports amd64 and arm64.')
     url = f'https://github.com/XTLS/Xray-core/releases/download/{VERSION}/Xray-linux-{arch}.zip'
@@ -157,7 +158,7 @@ def install_binary():
         require(hashlib.sha256(archive.read_bytes()).hexdigest() in [h.lower() for h in hashes],
                 'Xray SHA-256 verification failed.')
         with zipfile.ZipFile(archive) as z:
-            write(BIN/'xray', z.read('xray'), 0o755)
+            write(destination or BIN/'xray', z.read('xray'), 0o755)
 
 
 def configuration(link):
@@ -262,14 +263,14 @@ def test(tunnel=False, attempts=3):
 
 
 def units():
-    write(UNIT/XRAY, b"""[Unit]
+    write(UNIT/XRAY, f"""[Unit]
 Description=Mirza Connect Telegram tunnel
 After=network-online.target
 Wants=network-online.target
 [Service]
 DynamicUser=yes
 LoadCredential=link.json:/etc/mirza-connect/link.json
-ExecStart=/usr/local/lib/mirza-connect/xray run -config %d/link.json
+ExecStart={BIN}/xray run -config %d/link.json
 Restart=on-failure
 RestartSec=4
 NoNewPrivileges=yes
@@ -279,7 +280,7 @@ PrivateTmp=yes
 CapabilityBoundingSet=
 [Install]
 WantedBy=multi-user.target
-""", 0o644)
+""".encode(), 0o644)
     write(UNIT/ROUTE, f"""[Unit]
 Description=Local Telegram API route for Mirza Connect
 After=nftables.service ufw.service {XRAY}
@@ -402,10 +403,109 @@ def official():
         run('bash',str(script),env=clean)
 
 
+REPO = 'https://github.com/nonnoqteh/mirzabot-iran.git'
+
+
+def git(*args):
+    return run('git', '-C', str(ROOT), *args, stdout=sp.PIPE, text=True).stdout.strip()
+
+
+def check_checkout():
+    require(not ROOT.is_symlink() and ROOT.stat().st_uid == os.geteuid()
+            and not ROOT.stat().st_mode & 0o022 and (ROOT/'.git').is_dir()
+            and not (ROOT/'.git').is_symlink(), 'Unexpected checkout permissions.')
+    require(git('remote','get-url','origin') == REPO and git('branch','--show-current') == 'main',
+            'Expected the original main checkout.')
+    require(not git('status','--porcelain','--untracked-files=all'),
+            'Save local changes outside the checkout first.')
+
+
+def update():
+    check_checkout()
+    git('fetch','origin','main')
+    target = git('rev-parse','FETCH_HEAD')
+    git('merge-base','--is-ancestor','HEAD',target)
+    if git('rev-parse','HEAD') == target:
+        print('Connector is current.')
+        return
+    print('Incoming commit:', target)
+    print(git('diff','--stat','HEAD',target))
+    require(input('Review the changes. Update connector code? [y/N] ').strip().lower() in ('y','yes'),
+            'Cancelled.')
+    git('merge','--ff-only',target)
+    print('Connector updated. Run mirza-connect update-xray to refresh Xray separately.')
+
+
+def update_xray():
+    prepare_binary_dir()
+    binary = BIN/'xray'
+    require(binary.is_file() and not binary.is_symlink(), 'Missing or unexpected Xray binary.')
+    active = (DATA/'route-owned').exists()
+    running = sp.run(['systemctl','is-active','--quiet',XRAY]).returncode == 0
+    require(active == running, 'Inconsistent service state. Check mirza-connect status first.')
+    print('Target Xray release:', VERSION)
+    require(input('Refresh Xray and restart it if active? [y/N] ').strip().lower() in ('y','yes'),
+            'Cancelled.')
+    with tempfile.TemporaryDirectory(dir=BIN) as d:
+        candidate = Path(d)/'xray'
+        install_binary(candidate)
+        if filecmp.cmp(candidate,binary,shallow=False):
+            print('Xray is current.')
+            return
+        previous = Path(d)/'previous'
+        os.link(binary,previous)
+        os.replace(candidate,binary)
+        try:
+            if active:
+                run('systemctl','restart',XRAY)
+                test(True)
+                test()
+        except BaseException:
+            os.replace(previous,binary)
+            print('Previous binary restored. Restarting Xray.')
+            run('systemctl','restart',XRAY)
+            raise
+    print('Xray updated.')
+
+
+def uninstall():
+    check_checkout()
+    for folder in (DATA,BIN):
+        require(not folder.is_symlink() and folder.is_dir() and folder.stat().st_uid == os.geteuid(),
+                'Unexpected connector directory.')
+    require(not any(p.is_symlink() for p in (CLI,UNIT/ROUTE,UNIT/XRAY)) and
+            str(ROOT/'connect.py') in CLI.read_text() and
+            str(ROOT/'connect.py') in (UNIT/ROUTE).read_text() and
+            str(BIN/'xray') in (UNIT/XRAY).read_text(), 'Unexpected connector files.')
+    require(not git('stash','list') and git('branch','--format=%(refname:short)') == 'main'
+            and not git('log','--oneline','origin/main..HEAD'),
+            'Preserve local branches, commits and stashes before uninstalling.')
+    require(not git('clean','-ndx','-e','__pycache__/'),
+            'Move extra files out of the checkout before removal.')
+    print('Remove the tunnel, saved link, host snapshot, units, Xray and connector checkout.')
+    print('MirzaBot and its database will stay installed. Telegram may become unreachable.')
+    require(input('Type REMOVE to uninstall: ').strip() == 'REMOVE','Cancelled.')
+    disable()
+    require(ENTRY not in HOSTS.read_text().splitlines(), 'Managed hosts entry remains. Check routing.')
+    for unit in (ROUTE,XRAY):
+        (UNIT/unit).unlink()
+    run('systemctl','daemon-reload')
+    for path in (BIN/'xray',DATA/'link.json',DATA/'hosts.before',CLI):
+        path.unlink(missing_ok=True)
+    for folder in (DATA,BIN):
+        if not any(folder.iterdir()):
+            folder.rmdir()
+        else:
+            print('Kept extra files in',folder)
+    os.chdir('/')
+    shutil.rmtree(ROOT)
+    print('Mirza Connect removed.')
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('action',nargs='?',default='status',
-                        choices=['setup','check','status','change','disable','official','route-on','route-off'])
+                        choices=['update','update-xray','uninstall','setup','check','status','change','disable','official','route-on','route-off'])
     action=parser.parse_args().action
     if action=='check': return php_check()
     require(os.geteuid()==0 and ROOT==Path('/opt/mirza-connect'),'Use the root-owned /opt/mirza-connect checkout.')
@@ -414,6 +514,9 @@ def main():
         return route(action=='route-on')
     with open('/run/mirza-connect.lock','a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if action=='update': return update()
+        if action=='update-xray': return update_xray()
+        if action=='uninstall': return uninstall()
         if action=='setup': return setup()
         if action=='official':
             php_check()
