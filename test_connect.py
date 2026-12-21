@@ -61,7 +61,7 @@ class Connector(unittest.TestCase):
         self.assertEqual(path.stat().st_mode & 0o777,0o600)
 
     def test_direct_has_no_network_changes(self):
-        with patch.object(c,'read_link',return_value=None),patch.object(c,'official') as official,patch.object(c,'apply') as apply,patch.object(c,'DATA',self.root/'unused'):
+        with patch.object(c,'php_check'),patch.object(c,'read_link',return_value=None),patch.object(c,'official') as official,patch.object(c,'apply') as apply,patch.object(c,'DATA',self.root/'unused'):
             c.setup()
             apply.assert_not_called()
             official.assert_called_once()
@@ -96,3 +96,40 @@ class Connector(unittest.TestCase):
             c.BIN.symlink_to(c.DATA,target_is_directory=True)
             with self.assertRaises(SystemExit): c.prepare_binary_dir()
             self.assertEqual(c.DATA.stat().st_mode & 0o777,0o700)
+
+
+class Preflight(unittest.TestCase):
+    def packages(self,series,version):
+        return dict.fromkeys(c.required_packages(series),version)
+
+    def test_php_floors_and_epoch(self):
+        for series,version in [('8.5','8.5.12'),('8.4','8.4.27'),('8.5','1:8.5.13-2+ubuntu24.04.1')]:
+            self.assertEqual(c.compatible(self.packages(series,version)),version)
+        for version in ('8.5.4-0ubuntu1.8','1:8.5.4-0ubuntu1.8','8.5.12~rc1','(none)'):
+            self.assertIsNone(c.compatible(self.packages('8.5',version)))
+
+    def test_ppa_metadata(self):
+        data=self.packages('8.5','8.5.13-2+ubuntu24.04.1')
+        text=''.join(f'Package: {name}\nArchitecture: amd64\nVersion: {v}\n\n' for name,v in data.items())
+        self.assertEqual(c.read_ppa(c.gzip.compress(text.encode())),data)
+        del data['libapache2-mod-php8.5']
+        self.assertIsNone(c.compatible(data))
+        self.assertEqual(c.read_ppa(c.gzip.compress(b'')),{})
+
+    def test_no_link_before_php(self):
+        with patch.object(c,'DATA',Path('/does-not-exist')),patch.object(c,'php_check',side_effect=SystemExit('PHP unavailable')),patch.object(c,'read_link') as link,patch.object(c,'apply') as apply:
+            with self.assertRaisesRegex(SystemExit,'PHP unavailable'): c.setup()
+            link.assert_not_called()
+            apply.assert_not_called()
+
+    def test_empty_ppa_and_network_failure_differ(self):
+        from unittest.mock import Mock
+        for result,reason in [(Mock(stdout=c.gzip.compress(b'')),'No compatible'),(c.sp.CalledProcessError(6,'curl'),'Could not read')]:
+            with patch.object(c.platform,'freedesktop_os_release',return_value={'ID':'ubuntu','VERSION_ID':'26.04'}),patch.object(c,'local_packages',return_value={}),patch.object(c,'run',side_effect=[Mock(stdout='amd64'),result]) as run:
+                with self.assertRaisesRegex(SystemExit,reason): c.php_check()
+                self.assertIn('resolute/main/binary-amd64',run.call_args.args[-1])
+
+    def test_transient_curl_failure(self):
+        from unittest.mock import Mock
+        with patch.object(c.sp,'run',side_effect=[Mock(returncode=7),Mock(returncode=0,stdout=c.LOCAL+' 302')]),patch.object(c.time,'sleep'):
+            c.test(True)

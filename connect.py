@@ -3,7 +3,10 @@
 import argparse
 import fcntl
 import getpass
+import gzip
 import hashlib
+import io
+import zlib
 import json
 import os
 from pathlib import Path
@@ -63,6 +66,74 @@ def write(path, data, mode=0o600):
 def fetch(url, dest):
     run('curl', '-q', '-fsSL', '--proto', '=https', '--proto-redir', '=https',
         '--max-time', '180', '--retry', '2', '-o', str(dest), url)
+
+
+# Keep these floors aligned with select_php_target in the upstream installer.
+PHP_MIN = {'8.5':'8.5.12', '8.4':'8.4.27'}
+SUITES = {'24.04':'noble', '26.04':'resolute'}
+
+
+def required_packages(series):
+    return ('php'+series, 'php'+series+'-cli', 'libapache2-mod-php'+series)
+
+
+def compatible(packages):
+    for series, minimum in PHP_MIN.items():
+        versions = [packages.get(key, '') for key in required_packages(series)]
+        # Ignore the Debian epoch and revision when comparing PHP runtime versions.
+        if all(re.fullmatch(r'(?:\d+:)?'+re.escape(series)+r'\.\d+(?:[-+~].*)?', v)
+               and sp.run(['dpkg','--compare-versions',v.split(':')[-1].split('-')[0],
+                           'ge',minimum]).returncode == 0 for v in versions):
+            return versions[0]
+    return None
+
+
+def local_packages():
+    names = [name for series in PHP_MIN for name in required_packages(series)]
+    out = sp.run(['apt-cache','policy',*names],env={**os.environ,'LC_ALL':'C'},
+                 stdout=sp.PIPE,stderr=sp.DEVNULL,text=True).stdout
+    return dict(re.findall(r'^(\S+):\n\s+Installed: [^\n]*\n\s+Candidate: (\S+)',out,re.M))
+
+
+def read_ppa(blob):
+    with gzip.GzipFile(fileobj=io.BytesIO(blob)) as index:
+        raw = index.read(32*1024*1024+1)
+    if len(raw)>32*1024*1024:
+        raise ValueError('Package index too large')
+    packages={}
+    for paragraph in raw.decode('utf-8',errors='replace').split('\n\n'):
+        fields=dict(re.findall(r'^(Package|Version): (\S+)',paragraph,re.M))
+        if 'Package' in fields and 'Version' in fields:
+            packages[fields['Package']]=fields['Version']
+    return packages
+
+
+def php_check():
+    release = platform.freedesktop_os_release()
+    suite = SUITES.get(release.get('VERSION_ID'))
+    arch = run('dpkg','--print-architecture',stdout=sp.PIPE,text=True).stdout.strip()
+    require(release.get('ID')=='ubuntu' and suite and arch in ('amd64','arm64'),
+            'Use Ubuntu 24.04 LTS (recommended) or 26.04 on amd64 or arm64.')
+    print(f'Checking PHP packages for Ubuntu {release["VERSION_ID"]} ({arch})...',flush=True)
+    pkgs=local_packages()
+    version=compatible(pkgs)
+    if version:
+        print('Compatible PHP candidate in local APT metadata:',version)
+        return
+    url=f'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/dists/{suite}/main/binary-{arch}/Packages.gz'
+    try:
+        # Metadata only. APT and the upstream installer handle signatures and packages.
+        blob=run('curl','-q','-fsSL','--proto','=https','--proto-redir','=https',
+                 '--retry','1','--max-time','25','--max-filesize','8388608',url,stdout=sp.PIPE).stdout
+        version=compatible(read_ppa(blob))
+    except (sp.CalledProcessError, EOFError, OSError, ValueError, zlib.error):
+        sys.exit('Could not read the PHP index. Check DNS and HTTPS access to '
+                 'ppa.launchpadcontent.net, then retry. No connector changes made.')
+    if not version:
+        sys.exit('No compatible PHP package set found. MirzaBot needs PHP 8.5.12+ or 8.4.27+ '
+                 'with CLI and Apache modules. Use a fresh Ubuntu 24.04 LTS host or the Docker edition. '
+                 'No connector changes made.')
+    print('Compatible PHP packages listed in the Ondrej PPA:',version)
 
 
 def prepare_binary_dir(create=False):
@@ -178,13 +249,17 @@ def test(tunnel=False, attempts=3):
         args += ['--connect-to',f'{API}:443:{LOCAL}:{PORT}']
     for i in range(attempts):
         if i: time.sleep(2)
-        r = sp.run([*args,'https://'+API+'/'], stdout=sp.PIPE, text=True)
+        r = sp.run([*args,'https://'+API+'/'], stdout=sp.PIPE, stderr=sp.PIPE, text=True)
         if r.returncode == 0 and r.stdout.split()[-1:] in (['200'],['301'],['302']):
             if tunnel or (DATA/'route-owned').exists():
                 if not r.stdout.startswith(LOCAL+' '): continue
-            print('Telegram HTTPS OK')
+            print('Xray tunnel HTTPS OK' if tunnel else 'Telegram HTTPS OK')
             return
-    sys.exit('Telegram HTTPS failed. Check Xray, DNS and the link.')
+    if r.returncode:
+        print(f'Telegram HTTPS failed after {attempts} attempts (curl {r.returncode}).',file=sys.stderr)
+    if tunnel:
+        sys.exit('Check the link and run: journalctl -u mirza-connect-xray -n 25 --no-pager')
+    sys.exit('Check host DNS, time and the Telegram route. Run mirza-connect status after fixing connectivity if a tunnel is installed.')
 
 
 def units():
@@ -236,7 +311,10 @@ def apply(data):
     active = (DATA/'route-owned').exists()
     write(file, data)
     try:
-        run('systemctl','restart',XRAY)
+        try:
+            run('systemctl','restart',XRAY)
+        except sp.CalledProcessError:
+            sys.exit('Xray could not start. Run: journalctl -u mirza-connect-xray -n 25 --no-pager')
         test(True)
         run('systemctl','restart',ROUTE)
         test()
@@ -264,6 +342,7 @@ def consent():
 def setup():
     require(not any(p.exists() or p.is_symlink() for p in (CLI,UNIT/XRAY,UNIT/ROUTE,BIN,DATA)),
             'Existing connector detected. Use mirza-connect status, change or official.')
+    php_check()
     data=read_link(True)
     if data:
         consent()
@@ -284,7 +363,7 @@ def setup():
             DATA.rmdir()
             raise
         write(CLI, b'#!/bin/sh\nexec /usr/bin/python3 -I /opt/mirza-connect/connect.py "$@"\n',0o755)
-        print('To retry a failed link use mirza-connect change, then mirza-connect official.')
+        print('Testing the Telegram connection...')
         apply(data)
     official()
 
@@ -322,8 +401,9 @@ def official():
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('action',nargs='?',default='status',
-                        choices=['setup','status','change','disable','official','route-on','route-off'])
+                        choices=['setup','check','status','change','disable','official','route-on','route-off'])
     action=parser.parse_args().action
+    if action=='check': return php_check()
     require(os.geteuid()==0 and ROOT==Path('/opt/mirza-connect'),'Use the root-owned /opt/mirza-connect checkout.')
     os.umask(0o077)
     if action in ('route-on','route-off'):
@@ -331,7 +411,9 @@ def main():
     with open('/run/mirza-connect.lock','a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if action=='setup': return setup()
-        if action=='official': return official()
+        if action=='official':
+            php_check()
+            return official()
         if action=='change':
             prepare_binary_dir()
             data=read_link()
