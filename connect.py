@@ -131,7 +131,7 @@ def php_check():
                  'ppa.launchpadcontent.net, then retry. No connector changes made.')
     if not version:
         sys.exit('No compatible PHP package set found. MirzaBot needs PHP 8.5.12+ or 8.4.27+ '
-                 'with CLI and Apache modules. Use a fresh Ubuntu 24.04 LTS host or the Docker edition. '
+                 'with CLI and Apache modules. Use a fresh Ubuntu 24.04 LTS host. '
                  'No connector changes made.')
     print('Compatible PHP packages listed in the Ondrej PPA:',version)
 
