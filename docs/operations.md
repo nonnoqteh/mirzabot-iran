@@ -1,26 +1,26 @@
-# نگهداری، بازیابی و رفع خطا
+# Operations and recovery
 
-همهٔ دستورها از داخل `/opt/mirzabot-iran` و با root اجرا می‌شوند. checkout را به کاربر غیرقابل اعتماد نسپارید. سرویس systemd همین مسیر را اجرا می‌کند.
+Run commands as root from `/opt/mirzabot-iran`. Keep that directory under root control because systemd executes its code.
 
-| فرمان | کاربرد |
+| Command | Purpose |
 |---|---|
-| `python3 manage.py status` | وضعیت کانتینرها، احراز هویت، صف پیام‌ها، زمان آخرین خطا و cron |
-| `python3 manage.py password` | تعیین مجدد رمز وب‌پنل ادمین |
-| `python3 manage.py backup` | بکاپ SQL فشردهٔ محلی |
-| `python3 manage.py verify` | بکاپ تازه و تست بازیابی جداگانه |
-| `python3 manage.py up` | ساخت مجدد و بررسی جدول‌ها با تنظیمات موجود |
-| `python3 manage.py stop` و `start` | توقف و اجرای کانتینرهای همین پروژه بدون پاک کردن volume |
-| `systemctl list-timers 'mirza-ir-*'` | بررسی کارها و ساعت بکاپ |
+| `python3 manage.py status` | Check containers, bot identity, pending updates, errors and scheduled jobs |
+| `python3 manage.py password` | Reset the web admin password |
+| `python3 manage.py backup` | Create a compressed SQL snapshot |
+| `python3 manage.py verify` | Restore a new snapshot in a temporary database |
+| `python3 manage.py up` | Rebuild with saved settings and verify tables |
+| `python3 manage.py stop` and `python3 manage.py start` | Stop or start this stack while preserving volumes |
+| `systemctl list-timers 'mirza-ir-*'` | Check the schedules |
 
-## فایل‌های خصوصی
+## Private files
 
-محتوای `/var/lib/mirza-ir` زیر پوشه‌ای با دسترسی ۷۰۰ قرار می‌گیرد. فایل‌های داخلی باید توسط شناسه‌های کاربری کانتینر خوانده شوند. دسترسی پوشهٔ بالایی را باز نکنید. فایل `app/config.json` شامل توکن و رمز و فایل `xray.json` شامل تنظیمات شخصی اتصال است. برای تعویض توکن ربات، بعد از لغو توکن قبلی، فیلد token را با ویرایشگر محلی عوض کنید و up و publish را دوباره اجرا کنید. در تغییر Xray، کانتینر پراکسی را دوباره بسازید تا bind mount به فایل جدید وصل شود.
+Keep `/var/lib/mirza-ir` at mode 700. Container users need access to selected files inside it. The bot token and database password are in `app/config.json`. Private proxy settings are in `xray.json`. To rotate a token, revoke the old one, edit the token field locally and run `up` and `publish`. Recreate the proxy container after replacing the Xray configuration so the bind mount uses the new file.
 
-## نسخهٔ پشتیبان
+## Backups
 
-بکاپ SQL در `/var/lib/mirza-ir/backups` است. برای انتقال امن، یک مقصد جدا و رمزگذاری‌شده برای فایل‌ها و volume مربوط به storage در نظر بگیرید. نسخهٔ نصب‌کننده، UPSTREAM، پوشهٔ خصوصی، فایل‌های storage و تنظیمات خارجی Caddy را نیز حفظ کنید. برای ثبات صف‌ها ابتدا زمان‌بند را متوقف کنید. روی سرور زنده هیچ‌وقت از `down -v` استفاده نکنید.
+Keep encrypted off-server copies of `/var/lib/mirza-ir/backups`, the private state directory, storage volume, installer revision, UPSTREAM and external Caddy settings. Stop the job timer before copying queues. Never run `down -v` on a live installation.
 
-برای تمرین بازیابی، اول verify را اجرا کنید. برای بازیابی کامل از بکاپ قبلی، در یک **سرور جدا با دیتابیس خالی** همان نسخه و پوشهٔ خصوصی را برگردانید. روی ماشین تست publish یا timers را اجرا نکنید. فقط از SQL مطمئن استفاده کنید. ابتدا شبکهٔ خارجی ثبت‌شده در compose.env را روی ماشین آزمایش بسازید.
+Run `verify` for a restore drill. To restore an older backup, use a separate server with an empty database. Restore the matching installer version and private state. Keep timers and webhook registration disabled on the test server. Create the external network named in compose.env first. Use only a trusted SQL file.
 
 ```bash
 cd /opt/mirzabot-iran
@@ -32,14 +32,14 @@ gzip -dc /secure/backup.sql.gz | dc exec -T db sh -ec 'export MYSQL_PWD="$(cat /
 dc exec -T db sh -ec 'export MYSQL_PWD="$(cat /run/user-password)"; mariadb -u mirza mirza -e "SHOW TABLES"'
 ```
 
-پس از بازگرداندن storage، تنظیمات، حساب ادمین و داده‌ها را بررسی کنید. در انتقال واقعی فقط یک نمونهٔ زمان‌بند داشته باشید.
+After restoring storage, check settings, administrator access and data. Keep only one scheduler active during migration.
 
-## عیب‌یابی
+## Troubleshooting
 
-- **getMe failed** — ابتدا دسترسی مستقیم یا اعتبار لینک XHTTP را بررسی کنید. زمان و DNS سرور را هم ببینید. متن لینک، توکن یا خروجی خام inspect را در issue قرار ندهید.
-- **خطای TLS** — DNS و به‌خصوص AAAA، ساعت، دسترسی به پورت‌های ۸۰ و ۴۴۳ و گواهی را بررسی کنید. اعتبارسنجی گواهی را خاموش نکنید.
-- **۴۰۳ و ۴۰۵** — برای POST ناشناس و GET وب‌هوک به‌ترتیب مورد انتظارند. اگر تلگرام ۴۰۳ می‌گیرد، نام کانتینر Caddy، آی‌پی واقعی و secret را بررسی کنید. وجود CDN یا پراکسی دوم می‌تواند IP را عوض کند.
-- **۵۰۲** — وضعیت Apache و شبکهٔ مشترک را بررسی کنید. پاسخ درست healthz تضمین نمی‌کند که PHP کار می‌کند.
-- **Webhook متفاوت** — قبل از انتقال، تنظیمات قبلی را از محل امن خودتان بردارید. برای برگشت، از روی نصب قبلی وب‌هوک و secret قبلی را مجدد ثبت کنید.
-- **مصرف منابع** — `free -h` و `docker stats --no-stream` و فضای آزاد را ببینید. اگر ساخت ایمیج به‌علت حافظه قطع شد، پس از افزایش منابع up را اجرا کنید.
-- **توقف نگهداری** — اول `systemctl disable --now mirza-ir-tick.timer mirza-ir-backup.timer` و بعد `python3 manage.py stop`. این کار وب‌هوک ثبت‌شده در تلگرام را پاک نمی‌کند.
+- **getMe failed**. Check direct connectivity or your XHTTP link, DNS, clock and token. Redact secrets and raw inspection output before sharing logs.
+- **TLS failure**. Check A and AAAA records, system time, certificate and inbound ports 80 and 443. Keep certificate verification enabled.
+- **403 or 405**. Anonymous POST and GET requests to the webhook should return 403 and 405 respectively. If Telegram receives 403, check the Caddy name, original client IP and secret. A second proxy or CDN can change the IP.
+- **502**. Check Apache and the shared network. A working health endpoint only confirms Caddy.
+- **Different webhook URL**. Save the original configuration before migration. To roll back, register the previous URL and secret from the original installation.
+- **Resource limits**. Check `free -h`, `docker stats --no-stream` and `df -h /`. After adding memory, retry the build with `python3 manage.py up`.
+- **Maintenance**. Run `systemctl disable --now mirza-ir-tick.timer mirza-ir-backup.timer` and then `python3 manage.py stop`. Telegram keeps the registered webhook.

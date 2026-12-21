@@ -1,15 +1,19 @@
-# اتصال به Caddy فعلی بدون تصاحب پورت
+# Use an existing Docker Caddy
 
-قبل از تغییر، از Caddyfile و Compose سایت قبلی در یک محل خصوصی نسخهٔ پشتیبان بگیرید. این راهنما برای Caddy داخل Docker با دامنهٔ جدا و دسترسی مستقیم به IP مراجعه‌کننده است.
+Back up the existing site's Caddyfile and Compose file privately. Use a separate domain. Caddy must see the real client IP.
 
-۱. اگر شبکهٔ مناسبی دارید، نام آن و نام واقعی کانتینر Caddy را به نصب‌کننده بدهید. برای شبکهٔ اختصاصی:
+## Share a bridge network
+
+Give the manual installer your Caddy container name and an existing bridge network. To create a dedicated network, replace YOUR_CADDY_CONTAINER and run
 
 ```bash
 docker network create mirza-edge
 docker network connect mirza-edge YOUR_CADDY_CONTAINER
 ```
 
-۲. برای ماندگاری بعد از بازسازی، در Compose **سایت قبلی** شبکهٔ جدید را به فهرست موجود سرویس Caddy اضافه کنید. نمونه فقط بخش مرتبط را نشان می‌دهد. نام سرویس و شبکه‌های قبلی را متناسب با سرور خود حفظ کنید.
+## Keep the network after container recreation
+
+Add the external network to the existing site's Compose file. Preserve the current service name and all existing networks. This example shows only the relevant settings.
 
 ```yaml
 services:
@@ -21,9 +25,11 @@ networks:
     external: true
 ```
 
-در پروژهٔ سایت `docker compose config -q` را اجرا کنید. برای اعمال اتصال فعلی، دستور network connect کافی است. بازسازی سایت را به پنجرهٔ نگهداری موکول کنید. اگر نام کانتینر بعداً تغییر کند، مقدار فایل `/var/lib/mirza-ir/app/edge` را هم عوض کنید.
+Run `docker compose config -q` in the existing site directory. The network connection above takes effect immediately. Schedule any recreation for a maintenance window. If the Caddy container name changes, update `/var/lib/mirza-ir/app/edge`.
 
-۳. پس از نصب، محتوای فایل زیر را یک‌بار به‌صورت بلوک مستقل در Caddyfile سایت اضافه کنید. دامنه نباید قبلاً جای دیگری تعریف شده باشد.
+## Add the site
+
+After manual setup, print the generated Caddyfile with the first command below. Append its contents once as a separate site block to the active Caddyfile. Check for duplicate domains. Then validate and reload with the remaining commands.
 
 ```bash
 cat /var/lib/mirza-ir/Caddyfile
@@ -31,6 +37,6 @@ docker exec YOUR_CADDY_CONTAINER caddy validate --config /etc/caddy/Caddyfile &&
 docker exec YOUR_CADDY_CONTAINER caddy reload --config /etc/caddy/Caddyfile
 ```
 
-اگر فایل به‌صورت تکی bind-mount شده، با نوشتن در همان فایل و نه جابه‌جایی آن مطمئن شوید کانتینر نسخهٔ جدید را می‌بیند. در صورت خطا فقط بلوک تازه را بردارید یا بکاپ قبلی را برگردانید و validate و reload را تکرار کنید.
+For a single bind-mounted file, edit it in place so the container sees the changes. To roll back, remove the new site block or restore the original file, validate and reload.
 
-۴. پیش از publish آدرس `https://YOUR_DOMAIN/healthz` را بررسی کنید. این آدرس فقط پاسخ Caddy را می‌سنجد. برای ورودی واقعی ربات باید `/start` جواب بگیرد. اگر شبکهٔ Caddy دامنه را به PHP نمی‌رساند، عضویت دو کانتینر در شبکه و نبود نام تکراری mirza-ir-web را بررسی کنید.
+Before publishing, check `https://YOUR_DOMAIN/healthz`. This checks Caddy only. After publishing, send `/start` to test delivery. If PHP is unreachable, check that both containers share a network and that the name `mirza-ir-web` is unique.
