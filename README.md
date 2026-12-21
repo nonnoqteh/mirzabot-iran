@@ -1,64 +1,56 @@
-# نصب ربات تلگرام میرزا روی سرور ایران
+# MirzaBot Iran
 
-راهنمای فارسی و نصب‌کنندهٔ مستقل برای [MirzaBot](https://github.com/mahdiMGF2/mirzabot) نسخهٔ ۰٫۹٫۵. با یک دامنه و یک سرور می‌توانید ربات را با Docker Compose اجرا کنید. ارتباط خروجی تلگرام می‌تواند مستقیم یا از طریق کانفیگ شخصی VLESS + XHTTP + REALITY باشد.
+An independent installer for [MirzaBot](https://github.com/mahdiMGF2/mirzabot) on Ubuntu servers in Iran. It runs PHP, MariaDB and Caddy with Docker Compose. Telegram API requests can use a direct connection or your own VLESS XHTTP REALITY proxy.
 
-**نسخهٔ آزمایشی ۰٫۱** · [تست‌های خودکار](https://github.com/nonnoqteh/mirzabot-iran/actions) · [عیب‌یابی و بکاپ](docs/operations.md) · [امنیت](SECURITY.md)
+[Automated checks](https://github.com/nonnoqteh/mirzabot-iran/actions) · [Operations and recovery](docs/operations.md) · [Security](SECURITY.md)
 
-> این پروژه برای نصب جدید است. روی ربات فعال اجرا نکنید. نصب اولیه وب‌هوک را تغییر نمی‌دهد. برای آزمایش از ربات و زیردامنهٔ جدا استفاده کنید.
+## Quick install
 
-## نصب با یک دستور
+Use a fresh Ubuntu 24.04 or 26.04 server with systemd, curl and an interactive SSH terminal. We recommend 2 GB of RAM and 10 GB of free disk space. For testing, use a **separate bot and subdomain**. Reusing an active webhook URL can interrupt the live bot.
 
-برای **سرور خالی Ubuntu 24.04 یا 26.04 با systemd**، اول رکورد A دامنه را به IP سرور وصل کنید و دسترسی ورودی پورت‌های ۸۰ و ۴۴۳ را بررسی کنید. در SSH با کاربر root و با فرض نصب بودن curl اجرا کنید.
+1. Point the domain's A record at this server. Remove any stale AAAA record. Use DNS only, with no CDN in front of Caddy.
+2. Allow inbound TCP ports 80 and 443 and make sure both are free. Keep your SSH port unchanged.
+3. Review [install.sh](install.sh) and [manage.py](manage.py). The command runs code from the main branch as root. In an SSH session as root, run
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nonnoqteh/mirzabot-iran/main/install.sh | bash
 ```
 
-برای کاربر دارای sudo، انتهای دستور را به `| sudo bash` تغییر دهید. این دستور کد شاخهٔ main را با دسترسی ریشه اجرا می‌کند. ابتدا [اسکریپت](install.sh) و [نصاب](manage.py) را بررسی کنید.
+For a sudo account, replace the last part with `| sudo bash`.
 
-۱. دامنه، شناسهٔ عددی ادمین و توکن BotFather را وارد کنید. هنگام ورود توکن چیزی نمایش داده نمی‌شود.
-
-۲. برای مدیریت فقط از تلگرام Enter بزنید. اگر پنل وب هم لازم دارید `y` بزنید و وقتی نصاب خواست، رمز مستقل ۱۴ تا ۷۲ بایتی را دو بار وارد کنید.
-
-۳. لینک خصوصی VLESS با XHTTP و REALITY را وارد کنید یا برای ارتباط مستقیم Enter بزنید. تا پایان ساخت ایمیج و صدور گواهی صبر کنید.
-
-نصاب پیش‌نیازهای ناقص را از apt می‌گیرد و روی سرور خالی Docker و Compose را نصب می‌کند. پس از ساخت سرویس‌ها، اعتبارسنجی HTTPS، تست بازیابی بکاپ و فعال‌سازی زمان‌بندی، وب‌هوک را ثبت می‌کند. وب‌هوک با آدرس متفاوت را جایگزین نمی‌کند. در پایان در ربات `/start` و سپس `/panel` را امتحان کنید. **اگر نصب سریع موفق شد، مراحل دستی زیر را اجرا نکنید.**
-
-اگر دانلود یا صدور گواهی شکست خورد، مشکل شبکه یا DNS را رفع و همان دستور را تکرار کنید. پس از ذخیرهٔ تنظیمات، ورودی‌ها دوباره پرسیده نمی‌شوند. این دستور برای به‌روزرسانی نیست. اگر Docker Hub در دسترس نیست یا پورت‌ها اشغال‌اند، از ابتدا از روش دستی زیر و رجیستری مورد اعتماد یا Caddy موجود استفاده کنید. داده‌های پروژه در `/var/lib/mirza-ir` خصوصی هستند.
-
-## نصب دستی و پیش‌نیازها
-
-
-| مورد | پیشنهاد یا پیش‌نیاز |
+| Prompt | What to enter |
 |---|---|
-| سیستم | Ubuntu Server 24.04 یا 26.04 با systemd، دسترسی root و Python 3.10+ |
-| منابع | ۲ گیگابایت RAM و ۱۰ گیگابایت فضای آزاد برای شروع پیشنهاد می‌شود. ساخت ایمیج روی سرور کوچک زمان می‌برد. |
-| دامنه | رکورد A مثل `bot.example.org` به IPv4 عمومی سرور. اگر IPv6 ندارید رکورد AAAA نسازید. |
-| شبکه | ورودی TCP روی ۸۰ و ۴۴۳، بدون CDN یا پراکسیِ دیگری جلوی Caddy. کلید SSH و پورت فعلی را تغییر ندهید. |
-| نصب | دسترسی به GitHub، رجیستری ایمیج، مخزن Debian و Composer. برای Xray به GHCR هم نیاز است. |
-| تلگرام | توکن [BotFather](https://t.me/BotFather)، شناسهٔ عددی ادمین و در صورت نیاز کانفیگ فعال خودتان |
+| Bot domain | A hostname such as `bot.example.org`, without a scheme or path |
+| Telegram admin ID | Your numeric Telegram user ID |
+| BotFather token | The token from [BotFather](https://t.me/BotFather). Input is hidden. |
+| Enable the web panel? | Press Enter for Telegram only. Enter `y` for web access and set a separate 14-72 byte password when prompted. |
+| VLESS XHTTP REALITY link | Paste your private link at the hidden prompt or press Enter for direct access. |
+
+The installer checks dependencies, builds the containers, requests a TLS certificate, tests webhook access controls, verifies a database backup, enables scheduled jobs and registers the webhook. A different existing webhook URL stops registration.
+
+When setup finishes, send `/start` to the bot and then `/panel` from the admin account. If enabled, the web panel is at `https://YOUR_DOMAIN/panel/login.php`. The initial username is `admin`.
+
+**If quick setup succeeds, skip manual setup.** If a download or certificate request fails, fix the network or DNS and repeat the command. The installer reuses saved settings and the existing checkout. It does not update the code.
+
+## Network requirements
+
+The server needs access to GitHub, Ubuntu and Debian package repositories, Docker Hub and Composer. Xray also requires GHCR. The optional proxy covers the main Telegram API function. Downloads, panel requests and incoming Telegram updates use separate connections.
 
 ```mermaid
 flowchart TD
     T["Telegram"] -->|"HTTPS POST"| C["Caddy"]
-    C -->|"hook.php"| W["Apache و PHP"]
-    W --> D["MariaDB داخلی"]
-    W -->|"در صورت انتخاب"| X["Xray محلی"]
+    C -->|"hook.php"| W["Apache and PHP"]
+    W --> D["Private MariaDB"]
+    W -->|"Optional"| X["Local Xray"]
     X --> A["Telegram Bot API"]
-    W -->|"حالت مستقیم"| A
+    W -->|"Direct"| A
 ```
 
-پروکسی فقط خروجی تابع اصلی تلگرام را پوشش می‌دهد. سرور باید از اینترنت برای دریافت وب‌هوک قابل دسترس باشد. نصب Docker، دریافت سورس و ارتباط با پنل‌ها از آن پروکسی عبور نمی‌کنند.
+## Manual setup
 
-## ۱. آماده‌سازی
+Choose this path from the start for an [existing Docker Caddy](docs/existing-caddy.md) or a trusted Docker Hub mirror. Host Nginx or Apache requires custom routing. Keep the existing services running.
 
-در PowerShell ویندوز، نام کاربر، آدرس و پورت SSH خودتان را جایگزین کنید.
-
-```powershell
-ssh -p 22 USER@SERVER_IP
-```
-
-از اینجا به بعد دستورها را در سرور لینوکس اجرا کنید.
+Connect with `ssh -p 22 USER@SERVER_IP`, adjusting the port and user. Run the following on the server.
 
 ```bash
 sudo -i
@@ -67,11 +59,10 @@ apt-get install -y git curl python3 ca-certificates gzip
 docker version
 docker compose version
 ss -lntp | grep -E ':(80|443) ' || true
+docker ps --format 'table {{.Names}}\t{{.Networks}}\t{{.Ports}}'
 ```
 
-اگر Docker یا افزونهٔ Compose نصب نیست، طبق [راهنمای رسمی Ubuntu](https://docs.docker.com/engine/install/ubuntu/) نسخهٔ جدید Compose با پشتیبانی از `up --wait` را نصب کنید. روی سرور دارای Docker سرویس قبلی را حذف نکنید.
-
-## ۲. نصب و تنظیم
+Install [Docker and Compose](https://docs.docker.com/engine/install/ubuntu/) if needed. Compose must support `up --wait`.
 
 ```bash
 git clone https://github.com/nonnoqteh/mirzabot-iran.git /opt/mirzabot-iran
@@ -79,31 +70,13 @@ cd /opt/mirzabot-iran
 python3 manage.py install
 ```
 
-اگر پروژه را به شکل ZIP گرفتید، آن را در مسیر بالا استخراج کنید تا فایل `manage.py` مستقیماً در همین مسیر باشد. قبل از اجرای دستورات root، کد و منبع آن را بررسی کنید.
+For ZIP installs, extract the files so that `manage.py` is directly under `/opt/mirzabot-iran`. Keep the checkout owned by root.
 
-| پرسش نصب‌کننده | چه وارد کنم؟ |
-|---|---|
-| Bot domain | نام دامنه بدون پروتکل و اسلش |
-| Telegram admin numeric ID | عدد، بدون @ |
-| BotFather token | توکن ربات، ورودی پنهان است |
-| Use existing Docker Caddy | برای سرور خالی Enter بزنید. اگر Caddy داخل Docker دارید، `y` و سپس نام شبکهٔ مشترک و کانتینر Caddy را بدهید. |
-| Enable web panel | به‌صورت پیش‌فرض خاموش است. برای پنل وب `y` و بعداً رمز مجزا وارد کنید. |
-| Docker Hub registry | پیش‌فرض `docker.io` است. فقط در صورت اعتماد، میزبان آینه‌ای مثل `docker.arvancloud.ir` را بدهید. |
-| VLESS | برای اتصال مستقیم Enter بزنید. برای Xray، لینک خصوصی خودتان را در همین ورودی مخفی وارد کنید. |
+Manual mode adds two choices. For existing Docker Caddy, enter `y`, the shared bridge network and the Caddy container name. Add the generated site block and reload Caddy before publishing. Otherwise press Enter for standalone Caddy. For the registry, press Enter for `docker.io` or enter a trusted mirror hostname. To resume an interrupted build after configuration, run `python3 manage.py up`.
 
-**سرور خالی** — Caddy گواهی را خودکار می‌گیرد. اگر پورت‌ها اشغال باشند، نصب متوقف می‌شود. سرویس دیگری را به‌صورت خودکار متوقف نمی‌کنیم.
+### Verify and activate
 
-**Caddy موجود در Docker** — نام شبکه را از ستون Networks پیدا کنید.
-
-```bash
-docker ps --format 'table {{.Names}}\t{{.Networks}}\t{{.Ports}}'
-```
-
-بهتر است یک شبکهٔ اختصاصی برای این اتصال در Compose قبلی تعریف کنید تا پس از بازسازی کانتینر باقی بماند. [مراحل اتصال و بازگشت](docs/existing-caddy.md) را بخوانید. قطعهٔ نمایش‌داده‌شده در پایان نصب را به Caddyfile اصلی اضافه کنید. سرویس PHP پورت عمومی ندارد. اگر از Nginx یا Apache روی میزبان استفاده می‌کنید، این دو حالت را بدون طراحی شبکهٔ مناسب اجرا نکنید.
-
-اگر ساخت ایمیج قطع شد، پس از رفع خطا از `python3 manage.py up` استفاده کنید. اجرای دوبارهٔ install رمزها را تعویض نمی‌کند.
-
-## ۳. تست، بکاپ و فعال‌سازی
+Run each command only after the previous one succeeds.
 
 ```bash
 cd /opt/mirzabot-iran
@@ -113,20 +86,15 @@ python3 manage.py publish
 python3 manage.py status
 ```
 
-- `verify` یک بکاپ می‌گیرد و آن را در دیتابیس موقت بازیابی می‌کند. فقط دیتابیس موقت در پایان پاک می‌شود.
-- `timers` کارهای زمان‌بندی‌شدهٔ میرزا را هر دقیقه و بکاپ SQL را ساعت ۰۴:۱۵ تهران فعال می‌کند. هفت نسخهٔ آخر نگهداری می‌شوند.
-- `publish` رد شدن درخواست نامعتبر را بررسی می‌کند و سپس با secret token وب‌هوک را روی `https://YOUR_DOMAIN/hook.php` ثبت می‌کند. اگر ربات از قبل وب‌هوک متفاوتی دارد، متوقف می‌شود. فقط برای انتقال آگاهانه از `python3 manage.py publish --replace-webhook` استفاده کنید. این فرمان مسیر دریافت پیام قبلی را عوض می‌کند.
-- در تلگرام `/start` و بعد با حساب ادمین `/panel` را ارسال کنید. دریافت پاسخ واقعی، آزمون نهایی است. در صورت فعال بودن وب‌پنل، به `https://YOUR_DOMAIN/panel/` بروید. نام کاربری نصب تازه `admin` است.
+- `verify` restores a fresh SQL backup in a temporary database and removes that database afterwards.
+- `timers` runs scheduled jobs every minute and backs up SQL at 04:15 Tehran time. The newest seven snapshots are retained.
+- `publish` checks that unauthenticated requests are rejected and registers `https://YOUR_DOMAIN/hook.php` with a secret token. Use `python3 manage.py publish --replace-webhook` only for an intentional migration. It redirects future updates.
+- Test delivery with `/start` and `/panel` in Telegram. Automated checks cannot verify your network or live bot.
 
-## محدودهٔ نسخهٔ اول
+## Scope and source
 
-- کانفیگ شخصی، دامنه، رمز، شناسهٔ تلگرام، قیمت و سرور فروش در پروژه وجود ندارد. پنل فروش و محصول را خودتان از مدیریت میرزا تنظیم کنید.
-- فقط وب‌هوک، بررسی سلامت Caddy و پنل اختیاری منتشر می‌شوند. درگاه پرداخت، لینک کوتاه فاکتور، ربات‌ساز و مسیرهای عمومی دیگر نیازمند یکپارچه‌سازی جداگانه هستند. برای شروع از لینک اشتراک اصلی پنل استفاده کنید.
-- داده‌ها روی همان سرور هستند. فایل SQL شامل کلیدهای حساس است و به‌تنهایی برای بازیابی کامل کافی نیست. قبل از فروش واقعی [راهنمای نگهداری](docs/operations.md) را بخوانید.
-- تست‌های خودکار جای آزمون پایان‌به‌پایان تلگرام و بررسی دسترسی از شبکهٔ شما را نمی‌گیرند.
+This project provides an English installer and documentation. The upstream bot and web panel retain their own language settings. Configure products, pricing and sales panels in MirzaBot. Only the webhook, Caddy health check and optional web panel are exposed. Payment callbacks, invoice short links and other public routes require separate integration. Use the original subscription URL from your panel.
 
-## منبع و تغییرات
+The build fetches the commit in [UPSTREAM](UPSTREAM). The [build overlay](runtime/prepare.py) loads private settings outside the web root, configures optional proxy support, TLS checks, secure sessions, writable queue paths and scheduled jobs. Automatic Telegram backup uploads are disabled. Keep encrypted off-server backups of SQL, private settings and storage.
 
-این نصب‌کننده غیررسمی و مستقل است. [کد اصلی MirzaBot](https://github.com/mahdiMGF2/mirzabot) هنگام ساخت از کامیت مشخص‌شده در [UPSTREAM](UPSTREAM) دریافت می‌شود. [تغییرات](runtime/prepare.py) شامل خواندن تنظیمات بیرون از ریشهٔ وب، پروکسی اختیاری، اعتبارسنجی TLS، نشست امن پنل، مسیر فایل‌های صف و جداسازی زمان‌بند است. ارسال خودکار بکاپ به تلگرام در این زمان‌بند غیرفعال است.
-
-مجوز AGPL-3.0-or-later همراه با [LICENSE](LICENSE) و [NOTICE](NOTICE) پروژهٔ اصلی. اعلان‌ها و لینک سازندگان را حفظ کنید. برای نسخهٔ تغییریافته‌ای که ارائه می‌کنید، سورس متناظر و تغییرات خود را در دسترس کاربران قرار دهید. اطلاعات محرمانهٔ اجرا را وارد سورس نکنید.
+Distributed under AGPL-3.0-or-later. Preserve the upstream [LICENSE](LICENSE), [NOTICE](NOTICE) and author links. Make the corresponding source and modifications available to users of your installation. Keep runtime secrets out of Git.

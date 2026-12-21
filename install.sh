@@ -3,9 +3,10 @@
 bootstrap_mirza() (
     set -Eeuo pipefail
     export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bin
+    export LC_ALL=C.UTF-8 LANGUAGE=en
     umask 022
     fail() { echo "$*" >&2; exit 1; }
-    (( EUID == 0 )) || fail 'با root یا sudo اجرا کنید.'
+    (( EUID == 0 )) || fail 'Run as root or use sudo.'
     exec </dev/tty
     . /etc/os-release
     [[ $ID == ubuntu && ( $VERSION_ID == 24.04 || $VERSION_ID == 26.04 ) && -d /run/systemd/system ]] ||
@@ -15,20 +16,20 @@ bootstrap_mirza() (
     state=/var/lib/mirza-ir
     repo=https://github.com/nonnoqteh/mirzabot-iran.git
     exec 9>/run/mirza-ir-install.lock
-    flock -n 9 || fail 'نصب دیگری در حال اجراست.'
+    flock -n 9 || fail 'Another installation is already running.'
     [[ ! -L $dir && ! -L $state ]] || fail 'Unexpected symlink.'
     if [[ -f $state/quick-ready ]]; then
-        echo 'قبلاً نصب شده است. برای بررسی وضعیت'
+        echo 'Already installed. Check the service status with'
         echo "python3 $dir/manage.py status"
         exit 0
     fi
     if [[ -e $dir || -e $state ]]; then
         [[ -f $state/quick-started && $(stat -c '%u:%a' "$state") == 0:700 ]] ||
-            fail 'نصب قبلی پیدا شد. مسیر موجود تغییر نکرد. راهنمای نصب دستی را ببینید.'
+            fail 'Existing installation found. No files changed. See the manual setup guide.'
     fi
     if [[ ! -f $state/app/config.json ]]; then
         if awk '$4=="0A" && $2 ~ /:(0050|01BB)$/ {busy=1} END{exit !busy}' /proc/net/tcp /proc/net/tcp6; then
-            fail 'پورت ۸۰ یا ۴۴۳ اشغال است. راهنمای نصب کنار Caddy را در README بخوانید.'
+            fail 'Port 80 or 443 is in use. See the existing Caddy guide in the README.'
         fi
     fi
     echo '[1/4] Checking Ubuntu and Docker'

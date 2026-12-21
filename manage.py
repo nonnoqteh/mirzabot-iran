@@ -74,7 +74,7 @@ def load():
 
 
 def ask_password():
-    pw=getpass.getpass('Admin password (14–72 bytes): ')
+    pw=getpass.getpass('Admin password (14-72 bytes): ')
     check(14<=len(pw.encode())<=72 and pw==getpass.getpass('Repeat: '),'Invalid password or mismatch')
     return pw.encode()
 
@@ -84,7 +84,7 @@ def prompt(label,valid,hidden=False):
         value=(getpass.getpass if hidden else input)(label).strip()
         if valid(value):
             return value
-        print('ورودی معتبر نیست. دوباره وارد کنید.')
+        print('Invalid input. Please try again.')
 
 
 def configure(quick=False):
@@ -92,8 +92,8 @@ def configure(quick=False):
     check(not any(STATE.glob('*password')),'Partial installation. Preserve existing DB passwords.')
     check(not run('docker','volume','ls','--filter','name=^mirza-ir_db$','-q',capture=True),
           'Existing volume. Restore matching secrets first.')
-    host=prompt('دامنه ربات (bot.example.org): ',lambda x: domain_ok(x.lower())).lower()
-    admin=prompt('شناسه عددی مدیر تلگرام: ',lambda x: re.fullmatch('[1-9][0-9]{3,18}',x))
+    host=prompt('Bot domain (e.g. bot.example.org): ',lambda x: domain_ok(x.lower())).lower()
+    admin=prompt('Telegram admin ID (numbers only): ',lambda x: re.fullmatch('[1-9][0-9]{3,18}',x))
     token=prompt('BotFather token: ',lambda x: re.fullmatch('[0-9]+:[A-Za-z0-9_-]{20,}',x),True)
     external=not quick and input('Use existing Docker Caddy? [y/N] ').strip().lower()=='y'
     if external:
@@ -108,16 +108,16 @@ def configure(quick=False):
             with socket.socket() as sock:
                 sock.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
                 sock.bind(('0.0.0.0',port))
-    panel=prompt('پنل وب هم فعال شود؟ [y/N] ',lambda v:v.lower() in ('','n','y')).lower()=='y'
+    panel=prompt('Enable the web panel? [y/N] ',lambda v:v.lower() in ('','n','y')).lower()=='y'
     registry='docker.io' if quick else input('Docker Hub registry [docker.io]: ').strip() or 'docker.io'
     check(domain_ok(registry),'Registry must be a hostname')
     while True:
-        link=getpass.getpass('VLESS XHTTP REALITY (برای اتصال مستقیم Enter بزنید): ').strip()
+        link=getpass.getpass('VLESS XHTTP REALITY link (press Enter for direct access): ').strip()
         try:
             xray=convert(link) if link else None
             break
         except (ValueError,TypeError,KeyError,AttributeError):
-            print('لینک معتبر نیست. فقط VLESS + XHTTP + REALITY پشتیبانی می‌شود.')
+            print('Invalid link. Only VLESS with XHTTP and REALITY is supported.')
     profiles=[] if external else ['standalone']
     if xray: profiles.append('xray')
     APP.mkdir(exist_ok=True,mode=0o755)
@@ -259,21 +259,21 @@ def quick_install():
         configure(quick=True)
     check(not load()['external'],'Use manual mode for shared Caddy')
     up(quick=True)
-    print('Checking HTTPS. Waiting for Caddy and DNS…',flush=True)
+    print('Checking HTTPS. Waiting for Caddy and DNS...',flush=True)
     for attempt in range(12):
         try:
             probe()
             break
         except (sp.CalledProcessError,SystemExit):
             if attempt==11:
-                sys.exit('DNS و پورت‌ها را بررسی کنید و همان دستور را دوباره بزنید. وب‌هوک تغییر نکرد.')
+                sys.exit('Check DNS and ports 80 and 443, then run the same command again. Webhook unchanged.')
             time.sleep(5)
     verify()
     timers()
     control('publish','preserve')
     save(STATE/'quick-ready','ok')
     cfg=load()
-    print('ربات آماده است. در تلگرام /start را بفرستید.')
+    print('Your bot is ready. Send /start in Telegram.')
     print('https://t.me/'+cfg['username'])
     if cfg['panel']:
         print('https://'+cfg['domain']+'/panel/login.php')
