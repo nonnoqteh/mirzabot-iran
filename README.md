@@ -26,9 +26,9 @@ curl -fsSL https://raw.githubusercontent.com/nonnoqteh/mirzabot-iran/main/offici
 ```
 
 1. **Check prerequisites.** Before requesting a link or changing routing, the helper checks local APT metadata and, if needed, the Ondrej PHP PPA for the current Ubuntu release and CPU. It looks for PHP 8.5.12+ or 8.4.27+ with matching CLI and Apache packages. The check reads metadata only. The upstream installer performs the actual package installation.
-2. **Choose a connection.** Paste a private VLESS XHTTP REALITY link at the hidden prompt. Press Enter for direct access if the server already reaches Telegram.
-3. **Enable the tunnel.** In tunnel mode, read the host-wide routing notice and type `ENABLE`. The helper checks the Xray download and tests Telegram over HTTPS. Direct mode skips the services and routing changes.
-4. **Start MirzaBot.** Type `INSTALL` and choose the install option in the upstream menu. Enter your domain, bot token and admin ID only in that installer.
+2. **Choose a connection.** Paste your VLESS XHTTP REALITY link. **The link is visible as you type or paste it**, including during `mirza-connect change`. Keep terminal scrollback, screenshots and recordings private. Press Enter for direct access if the server already reaches Telegram.
+3. **Enable the tunnel.** In tunnel mode, read the host-wide routing notice and press Enter to confirm or type `n` to cancel. The helper checks the Xray download and tests Telegram over HTTPS. Direct mode skips the services and routing changes.
+4. **Start MirzaBot.** Press Enter to launch the official installer or type `n` to cancel. Choose the install option in the upstream menu. Enter your domain, bot token and admin ID only in that installer.
 5. **Verify delivery.** Send `/start` and then `/panel` from the admin account in Telegram. Configure your shop, products, prices and sales panels in MirzaBot from Telegram. The connector never configures the shop.
 
 The upstream shell script can update itself and change packages, Apache, database, DNS and firewall settings. The helper prints a SHA-256 digest of the first download for identification. The project does not pin or audit subsequent upstream downloads. You must trust both projects and your proxy operator.

@@ -20,6 +20,25 @@ class Connector(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
+    def test_visible_link(self):
+        for direct in (True, False):
+            with patch('builtins.input', return_value=sample()) as prompt:
+                self.assertEqual(c.read_link(direct), c.configuration(sample()))
+                self.assertIn('visible', prompt.call_args.args[0])
+        with patch('builtins.input', return_value=''):
+            self.assertIsNone(c.read_link(True))
+
+    def test_enter_confirmations(self):
+        for keyword in ('ENABLE', 'INSTALL'):
+            for answer in ('', 'y', 'Yes', keyword):
+                with patch('builtins.input', return_value=answer):
+                    c.confirm('Continue', keyword, 'Cancelled.')
+            for answer in ('n', 'No', 'typo'):
+                with patch('builtins.input', return_value=answer), self.assertRaises(SystemExit):
+                    c.confirm('Continue', keyword, 'Cancelled.')
+            with patch('builtins.input', side_effect=EOFError), self.assertRaises(EOFError):
+                c.confirm('Continue', keyword, 'Cancelled.')
+
     def test_scoped_route(self):
         cfg=json.loads(c.configuration(sample()))
         inbound,=cfg['inbounds']

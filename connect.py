@@ -2,7 +2,6 @@
 """Independent Telegram transport for a native MirzaBot installation."""
 import argparse
 import fcntl
-import getpass
 import gzip
 import hashlib
 import io
@@ -174,8 +173,8 @@ def configuration(link):
 
 def read_link(direct=False):
     while True:
-        link = getpass.getpass('VLESS XHTTP REALITY link' +
-                               (' (Enter for direct access)' if direct else '') + ': ').strip()
+        link = input('VLESS XHTTP REALITY link [visible on screen]' +
+                     (' (Enter for direct access)' if direct else '') + ': ').strip()
         if direct and not link:
             return None
         try:
@@ -332,11 +331,16 @@ def apply(data):
         raise
 
 
+def confirm(action, keyword, cancelled):
+    answer = input(f'{action}? [Y/n] (Enter for yes): ').strip().upper()
+    require(answer in ('', 'Y', 'YES', keyword), cancelled)
+
+
 def consent():
     print('This routes host connections to api.telegram.org through your Xray server.')
     print('It adds a managed /etc/hosts line, a dedicated nftables OUTPUT rule and two systemd units.')
     print('It affects all host applications using system DNS. Other destinations are unchanged.')
-    require(input('Type ENABLE to continue: ').strip()=='ENABLE','Cancelled.')
+    confirm('Enable the Telegram tunnel', 'ENABLE', 'Cancelled.')
 
 
 def setup():
@@ -383,7 +387,7 @@ def official():
     print('Official installer:',OFFICIAL)
     print('The upstream script runs as root, can update itself and manages web, database and firewall settings.')
     print('Review the upstream source before continuing. Enter bot credentials only in the upstream installer.')
-    require(input('Type INSTALL to start the upstream installer: ').strip()=='INSTALL','Handoff cancelled.')
+    confirm('Start the official MirzaBot installer', 'INSTALL', 'Handoff cancelled.')
     with tempfile.TemporaryDirectory(dir='/root') as d:
         script=Path(d)/'install.sh'
         fetch(OFFICIAL,script)
