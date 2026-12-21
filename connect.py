@@ -65,6 +65,16 @@ def fetch(url, dest):
         '--max-time', '180', '--retry', '2', '-o', str(dest), url)
 
 
+def prepare_binary_dir(create=False):
+    # The installer uses umask 077 for secrets. DynamicUser needs directory
+    # traversal to execute Xray. Never adjust the private credential directory.
+    if create:
+        BIN.mkdir(mode=0o755, parents=True)
+    require(not BIN.is_symlink() and BIN.is_dir() and BIN.stat().st_uid == os.geteuid(),
+            'Unexpected Xray binary directory. Check its owner and path.')
+    BIN.chmod(0o755)
+
+
 def install_binary():
     arch = {'x86_64': '64', 'aarch64': 'arm64-v8a'}.get(platform.machine())
     require(arch, 'Xray setup supports amd64 and arm64.')
@@ -216,7 +226,8 @@ def disable():
     run('systemctl','disable','--now',ROUTE)
     route(False)
     run('systemctl','disable','--now',XRAY)
-    print('Telegram route disabled. Private configuration retained.')
+    print('Telegram route disabled. Private configuration retained.' if (DATA/'link.json').is_file()
+          else 'Telegram route disabled. Run mirza-connect change to enter the link again.')
 
 
 def apply(data):
@@ -263,7 +274,7 @@ def setup():
             run('apt-get','--no-remove','install','-y','nftables',umask=0o022)
         require(not has_table(),'Conflicting nftables table.')
         DATA.mkdir(mode=0o700)
-        BIN.mkdir(mode=0o755,parents=True)
+        prepare_binary_dir(create=True)
         try:
             install_binary()
             units()
@@ -322,6 +333,7 @@ def main():
         if action=='setup': return setup()
         if action=='official': return official()
         if action=='change':
+            prepare_binary_dir()
             data=read_link()
             if not (DATA/'route-owned').exists(): consent()
             return apply(data)

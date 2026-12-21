@@ -73,3 +73,26 @@ class Connector(unittest.TestCase):
         self.assertIn('LoadCredential=',text)
         self.assertNotIn('vless://',text)
         self.assertIn('route-off',(c.UNIT/c.ROUTE).read_text())
+
+    def test_dynamic_user_access_under_private_umask(self):
+        with patch.object(c,'BIN',self.root/'bin'):
+            mask=c.os.umask(0o077)
+            try:
+                c.prepare_binary_dir(create=True)
+                c.write(c.BIN/'xray',b'test',0o755)
+                c.write(c.DATA/'link.json',b'test')
+                self.assertEqual(c.BIN.stat().st_mode & 0o777,0o755)
+                c.BIN.chmod(0o700)
+                c.prepare_binary_dir()
+                self.assertEqual(c.BIN.stat().st_mode & 0o777,0o755)
+                self.assertEqual((c.BIN/'xray').stat().st_mode & 0o777,0o755)
+                self.assertEqual(c.DATA.stat().st_mode & 0o777,0o700)
+                self.assertEqual((c.DATA/'link.json').stat().st_mode & 0o777,0o600)
+            finally:
+                c.os.umask(mask)
+
+    def test_refuse_symlink_for_binary_directory(self):
+        with patch.object(c,'BIN',self.root/'bin'):
+            c.BIN.symlink_to(c.DATA,target_is_directory=True)
+            with self.assertRaises(SystemExit): c.prepare_binary_dir()
+            self.assertEqual(c.DATA.stat().st_mode & 0o777,0o700)
