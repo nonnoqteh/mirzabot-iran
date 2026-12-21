@@ -24,3 +24,46 @@ for mode in True False; do
     python3 -c "import manage;print(manage.render('bot.example.org',$mode))" > "$STATE/Caddyfile"
     docker run --rm -v "$STATE/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
 done
+
+# Exercise a real image/volume switch and both recovery paths without Telegram.
+printf 'STATE=%s\nREGISTRY=docker.io\nEDGE_NETWORK=%s\nCOMPOSE_PROFILES=standalone\n' "$STATE" "$EDGE_NETWORK" > "$STATE/compose.env"
+printf ':80 {\n respond "test" 200\n}\n' > "$STATE/Caddyfile"
+docker compose --env-file "$STATE/compose.env" up -d --wait edge-server
+python3 -m unittest test_quick -v
+bash -n install.sh
+python3 - <<'PY'
+import os
+from pathlib import Path
+from unittest.mock import patch
+import manage as m
+m.STATE=Path(os.environ['STATE'])
+m.APP=m.STATE/'app'
+m.CONFIG=m.APP/'config.json'
+cfg=m.load()
+cfg['external']=False
+m.save(m.CONFIG,m.json.dumps(cfg),0o644)
+ref=m.current_ref()
+real_control=m.control
+def controller(action,*args,**kwargs):
+    if action=='identity': return 'test_bot'
+    return real_control(action,*args,**kwargs)
+with patch.object(m,'control',side_effect=controller), patch.object(m,'probe'):
+    m.dc('exec','-T','-u','www-data',m.WEB,'touch','storage/recovery-marker')
+    first=m.volume('db','/var/lib/mysql')
+    m.deploy(ref,'mirza-ir-web:0.1')
+    second=m.volume('db','/var/lib/mysql')
+    assert first!=second
+    m.dc('exec','-T',m.WEB,'test','-f','storage/recovery-marker')
+    m.verify()
+    with patch.object(m,'load_snapshot',side_effect=SystemExit('forced migration failure')):
+        try: m.deploy(ref,'mirza-ir-web:0.1')
+        except SystemExit as exc: assert str(exc)=='forced migration failure'
+        else: raise AssertionError('Rollback not exercised')
+    assert m.volume('db','/var/lib/mysql')==second
+    assert not (m.STATE/'pending-update').exists()
+    m.verify()
+    oldest=sorted((m.STATE/'snapshots').iterdir())[0]
+    with patch('builtins.input',side_effect=[oldest.name,'RESTORE']): m.restore()
+    m.verify()
+    m.dc('down','--volumes')
+PY
