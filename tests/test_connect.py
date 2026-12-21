@@ -152,3 +152,65 @@ class Preflight(unittest.TestCase):
         from unittest.mock import Mock
         with patch.object(c.sp,'run',side_effect=[Mock(returncode=7),Mock(returncode=0,stdout=c.LOCAL+' 302')]),patch.object(c.time,'sleep'):
             c.test(True)
+
+
+class Maintenance(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base=Path(tmp.name)
+        self.base=base
+        self.start=Path.cwd()
+        self.addCleanup(c.os.chdir,self.start)
+        paths=dict(ROOT=base/'checkout', BIN=base/'bin', DATA=base/'data', UNIT=base/'units',
+                   HOSTS=base/'hosts',CLI=base/'cli')
+        for key in ('ROOT','BIN','DATA','UNIT'):
+            paths[key].mkdir()
+        self.enter_patch(patch.multiple(c,**paths))
+        self.enter_patch(patch.object(c,'run'))
+        c.units()
+        c.CLI.write_text(str(c.ROOT/'connect.py'))
+        c.HOSTS.write_text('127.0.0.1 localhost\n')
+        (c.BIN/'xray').write_bytes(b'old')
+        (c.DATA/'link.json').write_bytes(b'private')
+
+    def enter_patch(self,ctx):
+        obj=ctx.start()
+        self.addCleanup(ctx.stop)
+        return obj
+
+    def test_xray_rollback(self):
+        (c.DATA/'route-owned').touch()
+        with patch.object(c.sp,'run') as state, patch.object(c,'install_binary',side_effect=lambda p:p.write_bytes(b'new')), patch.object(c,'test',side_effect=SystemExit('failed')), patch('builtins.input',return_value='y'):
+            state.return_value.returncode=0
+            with self.assertRaises(SystemExit): c.update_xray()
+            self.assertEqual((c.BIN/'xray').read_bytes(),b'old')
+            self.assertEqual(c.run.call_args.args,('systemctl','restart',c.XRAY))
+
+    def test_disabled_stays_disabled(self):
+        c.run.reset_mock()
+        with patch.object(c.sp,'run') as state, patch.object(c,'install_binary',side_effect=lambda p:p.write_bytes(b'new')), patch('builtins.input',return_value='y'):
+            state.return_value.returncode=3
+            c.update_xray()
+            c.run.assert_not_called()
+            self.assertEqual((c.BIN/'xray').read_bytes(),b'new')
+
+    def test_uninstall_scope(self):
+        (self.base/'database').touch()
+        (c.DATA/'unrelated').touch()
+        with patch.object(c,'check_checkout'),patch.object(c,'git',side_effect=['','main','','']),patch('builtins.input',return_value='REMOVE'):
+            c.uninstall()
+        for path in (c.CLI,c.ROOT,c.BIN,c.UNIT/c.XRAY,c.UNIT/c.ROUTE,c.DATA/'link.json'):
+            self.assertFalse(path.exists())
+        self.assertTrue((c.DATA/'unrelated').exists())
+        self.assertTrue((self.base/'database').exists())
+
+    def test_removal_requires_confirmation(self):
+        with patch.object(c,'check_checkout'),patch.object(c,'git',side_effect=['','main','','']),patch('builtins.input',return_value=''),self.assertRaises(SystemExit):
+            c.uninstall()
+        self.assertTrue(c.CLI.exists())
+
+    def test_update_fast_forward(self):
+        with patch.object(c,'check_checkout'), patch.object(c,'git',side_effect=['','new','','old','diff','']) as git,patch('builtins.input',return_value='y'):
+            c.update()
+            git.assert_called_with('merge','--ff-only','new')
