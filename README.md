@@ -23,23 +23,24 @@ Mirza Connect checks network access and PHP availability. It then tests Telegram
 
 Install **MirzaBot + Sanaei 3X-UI + Telegram routing** from one interactive root SSH command. For MirzaBot alone, skip to [Quick start](#quick-start). For an existing panel, use the [host checklist](#sharing-a-server-with-3x-ui).
 
-Point a dedicated DNS-only bot hostname at this VPS. Allow public TCP 80 and 443. Restrict TCP 8443 to your admin IP in the provider firewall before starting. Keep 2096, 3306 and 19081 free. Use a private terminal. Review [all.sh](all.sh), [Mirza Connect](official.sh) and the [Sanaei installer](https://github.com/MHSanaei/3x-ui/blob/4cae3d3a131930299715ed1e3844019c47c5994a/install.sh). Both upstream installers run as root and can change system packages and services.
+Point **two different DNS-only hostnames** at this VPS. For example, create A records for `bot.example.com` and `panel-sanaei.example.com` using the same server IP. Choose your own names. Allow public TCP 80 and 443. Restrict the chosen 3X-UI TCP port (default **8443**) to your admin IP in the provider firewall before starting. Keep 2096, 3306 and 19081 free. Use a private terminal. Review [all.sh](all.sh), [Mirza Connect](official.sh) and the [Sanaei installer](https://github.com/MHSanaei/3x-ui/blob/4cae3d3a131930299715ed1e3844019c47c5994a/install.sh). Both upstream installers run as root and can change system packages and services.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nonnoqteh/mirzabot-iran/main/all.sh | bash
 ```
 
 1. Paste a working **VLESS XHTTP REALITY** link for Telegram. Input is visible. Press Enter without a link only if Telegram works directly. The optional route affects host applications using system DNS.
-2. Choose **Install** in MirzaBot. Enter your domain, BotFather token and Telegram admin ID there. Once installation completes, exit the menu with **0** if it stays open.
-3. The wrapper checks local HTTPS and installs 3X-UI with SQLite and random credentials. It reuses the bot certificate on **8443** and adds a Certbot deploy hook to restart the panel after renewal. Save the printed URL and credentials privately.
-4. Open the panel from your admin network and test `/start` in Telegram. Create your own inbounds and configure the store in `/panel`. The supplied VLESS link provides outbound connectivity only. No products or sales accounts are created.
+2. Choose **Install** in MirzaBot. Enter the bot hostname (for example `bot.example.com`), BotFather token and Telegram admin ID there. Once installation completes, exit the menu with **0** if it stays open.
+3. At **3X-UI hostname**, enter a different hostname such as `panel-sanaei.example.com` without a scheme, port or path.
+4. At **3X-UI HTTPS port [8443]**, press Enter for **8443** or type a free TCP port such as `9443`. Busy ports and ports reserved for SSH, web, subscriptions, MySQL and the connector are rejected. Certbot uses Apache to request a separate certificate. The installer sets up 3X-UI with SQLite and random credentials. With the default port the URL looks like `https://panel-sanaei.example.com:8443/<random-path>/`. Save the printed URL and credentials privately.
+5. Open the panel from your admin network and test `/start` in Telegram. Create your own inbounds and configure the store in `/panel`. The supplied VLESS link provides outbound connectivity only. No products or sales accounts are created.
 
 <details>
 <summary>Recovery and updates</summary>
 
-Use `mirza` and `x-ui` for their respective updates. Keep the bot certificate valid while the panel uses it. The wrapper checks the downloads of both launcher scripts. The connector checkout, MirzaBot and the 3X-UI release are resolved at install time.
+Use `mirza` and `x-ui` for their respective updates. Keep both DNS records pointed at the VPS. The Certbot timer checks for renewals. The panel deploy hook restarts 3X-UI only when its own certificate renews. The wrapper checks the downloads of both launcher scripts. The connector checkout, MirzaBot and the 3X-UI release are resolved at install time.
 
-If interrupted after Mirza setup started, finish with `mirza` (or `mirza-connect change` then `mirza-connect official` for a failed tunnel). Once Apache and the bot certificate are ready, append `-s -- --finish` after `bash` in the command above. This requires the original setup marker and stops if panel files already exist.
+If interrupted after Mirza setup started, finish with `mirza` (or `mirza-connect change` then `mirza-connect official` for a failed tunnel). Once Apache and the bot certificate are ready, append `-s -- --finish` after `bash` in the command above. This also lets you retry panel certificate issuance after correcting DNS. It requires the original setup marker and stops if panel files already exist.
 
 If 3X-UI setup itself failed, inspect `/root/mirza-duo/panel.log` privately. It can contain passwords and API tokens. The initial HTTP URL there is temporary. Use the final HTTPS URL in `/etc/x-ui/install-result.env` after success. A startup gate may remain if TLS setup failed. Inspect the certificate settings before starting the service. No automatic rollback of upstream changes is performed.
 
