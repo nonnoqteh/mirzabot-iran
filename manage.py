@@ -79,18 +79,23 @@ def ask_password():
     return pw.encode()
 
 
-def configure():
+def prompt(label,valid,hidden=False):
+    while True:
+        value=(getpass.getpass if hidden else input)(label).strip()
+        if valid(value):
+            return value
+        print('ورودی معتبر نیست. دوباره وارد کنید.')
+
+
+def configure(quick=False):
     check(not CONFIG.exists(),'Already configured. Run up to resume.')
     check(not any(STATE.glob('*password')),'Partial installation. Preserve existing DB passwords.')
     check(not run('docker','volume','ls','--filter','name=^mirza-ir_db$','-q',capture=True),
           'Existing volume. Restore matching secrets first.')
-    host=input('Bot domain (example bot.example.org): ').strip().lower()
-    check(domain_ok(host),'Enter only the host name')
-    admin=input('Telegram admin numeric ID: ').strip()
-    check(re.fullmatch('[1-9][0-9]{3,18}',admin),'Invalid ID')
-    token=getpass.getpass('BotFather token: ').strip()
-    check(re.fullmatch('[0-9]+:[A-Za-z0-9_-]{20,}',token),'Invalid token format')
-    external=input('Use existing Docker Caddy? [y/N] ').strip().lower()=='y'
+    host=prompt('دامنه ربات (bot.example.org): ',lambda x: domain_ok(x.lower())).lower()
+    admin=prompt('شناسه عددی مدیر تلگرام: ',lambda x: re.fullmatch('[1-9][0-9]{3,18}',x))
+    token=prompt('BotFather token: ',lambda x: re.fullmatch('[0-9]+:[A-Za-z0-9_-]{20,}',x),True)
+    external=not quick and input('Use existing Docker Caddy? [y/N] ').strip().lower()=='y'
     if external:
         network=input('Existing Caddy bridge network: ').strip()
         peer=input('Caddy container name: ').strip()
@@ -103,14 +108,16 @@ def configure():
             with socket.socket() as sock:
                 sock.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
                 sock.bind(('0.0.0.0',port))
-    panel=input('Enable web panel /panel/ ? [y/N] ').strip().lower()=='y'
-    registry=input('Docker Hub registry [docker.io]: ').strip() or 'docker.io'
+    panel=prompt('پنل وب هم فعال شود؟ [y/N] ',lambda v:v.lower() in ('','n','y')).lower()=='y'
+    registry='docker.io' if quick else input('Docker Hub registry [docker.io]: ').strip() or 'docker.io'
     check(domain_ok(registry),'Registry must be a hostname')
-    link=getpass.getpass('VLESS XHTTP REALITY URI (empty for direct Telegram): ').strip()
-    try:
-        xray=convert(link) if link else None
-    except (ValueError,TypeError,KeyError,AttributeError):
-        sys.exit('Invalid or unsupported VLESS configuration')
+    while True:
+        link=getpass.getpass('VLESS XHTTP REALITY (برای اتصال مستقیم Enter بزنید): ').strip()
+        try:
+            xray=convert(link) if link else None
+            break
+        except (ValueError,TypeError,KeyError,AttributeError):
+            print('لینک معتبر نیست. فقط VLESS + XHTTP + REALITY پشتیبانی می‌شود.')
     profiles=[] if external else ['standalone']
     if xray: profiles.append('xray')
     APP.mkdir(exist_ok=True,mode=0o755)
@@ -129,7 +136,7 @@ def configure():
          database='mirza',password=dbpass,external=external,panel=panel)),0o644)
 
 
-def up():
+def up(quick=False):
     settings=load()
     if not settings['external']:
         if not run('docker','network','ls','--filter','name=^mirza-ir-edge$','-q',capture=True):
@@ -157,7 +164,7 @@ def up():
     if settings['external']:
         print('Merge this new site into your Caddyfile, validate and reload:')
         print((STATE/'Caddyfile').read_text())
-    print('Webhook unchanged. Next: python3 manage.py publish')
+    if not quick: print('Webhook unchanged. Next: python3 manage.py publish')
 
 
 def probe():
@@ -243,9 +250,39 @@ WantedBy=timers.target
     run('systemctl','start','mirza-ir-tick.service')
 
 
+def quick_install():
+    check((STATE/'quick-started').is_file(),'Start with install.sh')
+    if (STATE/'quick-ready').exists():
+        print('Already installed')
+        return
+    if not CONFIG.exists():
+        configure(quick=True)
+    check(not load()['external'],'Use manual mode for shared Caddy')
+    up(quick=True)
+    print('Checking HTTPS. Waiting for Caddy and DNS…',flush=True)
+    for attempt in range(12):
+        try:
+            probe()
+            break
+        except (sp.CalledProcessError,SystemExit):
+            if attempt==11:
+                sys.exit('DNS و پورت‌ها را بررسی کنید و همان دستور را دوباره بزنید. وب‌هوک تغییر نکرد.')
+            time.sleep(5)
+    verify()
+    timers()
+    control('publish','preserve')
+    save(STATE/'quick-ready','ok')
+    cfg=load()
+    print('ربات آماده است. در تلگرام /start را بفرستید.')
+    print('https://t.me/'+cfg['username'])
+    if cfg['panel']:
+        print('https://'+cfg['domain']+'/panel/login.php')
+    print('Status: python3 /opt/mirzabot-iran/manage.py status')
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action',choices=['install','up','publish','status','backup','verify','timers','tick','password','stop','start'])
+    parser.add_argument('action',choices=['quick','install','up','publish','status','backup','verify','timers','tick','password','stop','start'])
     parser.add_argument('--replace-webhook',action='store_true')
     args=parser.parse_args()
     action=args.action
@@ -259,6 +296,7 @@ def main():
     STATE.chmod(0o700)
     with (STATE/('tick.lock' if action=='tick' else 'ops.lock')).open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if action=='quick': return quick_install()
         if action=='install': configure()
         check(CONFIG.is_file(),'Run install first')
         if action in ('install','up'): up()
