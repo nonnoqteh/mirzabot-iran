@@ -112,3 +112,26 @@ install_panel panel.example.org 9443
                     hook = (root/'etc/letsencrypt/renewal-hooks/deploy/mirza-xui').read_text()
                     self.assertIn(str(live), hook)
                     self.assertNotIn('bot.example.org', hook)
+
+    def test_finish_after_standalone_mirza(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state = root/'duo'
+            lib = LIB.replace('/root/confmirza', str(root/'conf')).replace('/usr/local/bin/mirza', str(root/'cli'))
+            def resume(answer):
+                return subprocess.run(['bash','-euo','pipefail','-c',
+                                       lib+'\nstat() { echo 0:700; }\nprepare_finish "$1"',
+                                       'test',str(state)],input=answer,text=True,capture_output=True)
+            self.assertNotEqual(resume('\n').returncode, 0)
+            self.assertFalse(state.exists())
+            (root/'conf').mkdir()
+            (root/'cli').touch(mode=0o700)
+            self.assertNotEqual(resume('n\n').returncode, 0)
+            self.assertFalse(state.exists())
+            result = resume('\n')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(state.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(resume('').returncode, 0)
+            state.rmdir()
+            state.symlink_to(root/'conf')
+            self.assertNotEqual(resume('\n').returncode, 0)
