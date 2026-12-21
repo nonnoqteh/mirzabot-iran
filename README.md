@@ -32,9 +32,15 @@ When setup finishes, send `/start` to the bot and then `/panel` from the admin a
 
 **If quick setup succeeds, skip manual setup.** If a download or certificate request fails, fix the network or DNS and repeat the command. The installer reuses saved settings and the existing checkout. It does not update the code.
 
+## Docker Hub access
+
+Quick setup checks the local Docker cache before pulling missing Composer, PHP, MariaDB and Caddy images. If a Docker Hub pull fails, for example with HTTP 403, setup asks whether you trust `docker.arvancloud.ir`. Press Enter to stop without switching, or enter `y` to try the mirror. Only this project changes, and only after all four images are available. Xray still uses GHCR. A mirror can serve different image contents. Use only a registry you trust.
+
+If you started quick setup with an older checkout and stopped during the image build, update the clean checkout with `cd /opt/mirzabot-iran && git pull --ff-only`. Check that your saved domain and bot are dedicated to this installation before running `bash install.sh`. Continuing quick setup can register a webhook.
+
 ## Network requirements
 
-The server needs access to GitHub, Ubuntu and Debian package repositories, Docker Hub and Composer. Xray also requires GHCR. The optional proxy covers the main Telegram API function. Downloads, panel requests and incoming Telegram updates use separate connections.
+The server needs access to GitHub, Ubuntu and Debian package repositories, Docker Hub (or a trusted mirror) and Composer. Xray also requires GHCR. The optional proxy covers the main Telegram API function. Downloads, panel requests and incoming Telegram updates use separate connections.
 
 ```mermaid
 flowchart TD

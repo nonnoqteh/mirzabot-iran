@@ -136,7 +136,44 @@ def configure(quick=False):
          database='mirza',password=dbpass,external=external,panel=panel)),0o644)
 
 
+MIRROR = 'docker.arvancloud.ir'
+BASE_IMAGES = ('composer:2', 'php:8.5-apache', 'mariadb:11.4', 'caddy:2-alpine')
+
+
+def ensure_images(registry):
+    for image in BASE_IMAGES:
+        ref = f'{registry}/library/{image}'
+        cached = sp.run(['docker', 'image', 'inspect', ref], cwd=ROOT,
+                        stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+        if cached.returncode:
+            run('docker', 'pull', ref, timeout=600)
+
+
+def quick_registry():
+    env = STATE / 'compose.env'
+    original = env.read_text()
+    matches = re.findall(r'^REGISTRY=(.+)$', original, re.M)
+    check(len(matches) == 1 and domain_ok(matches[0]), 'Invalid registry in compose.env')
+    registry = matches[0]
+    try:
+        ensure_images(registry)
+    except (sp.CalledProcessError, sp.TimeoutExpired):
+        if registry != 'docker.io':
+            sys.exit(f'Image download failed from {registry}. Check Docker and network access.')
+        print('Docker Hub pull failed. Check the error above. A mirror supplies executable images.')
+        answer = prompt(f'Trust and use {MIRROR} for this project? [y/N] ',
+                        lambda x: x.lower() in ('', 'y', 'n'))
+        check(answer.lower() == 'y', 'Registry unchanged. Fix Docker Hub access and retry.')
+        try:
+            ensure_images(MIRROR)
+        except (sp.CalledProcessError, sp.TimeoutExpired):
+            sys.exit('Mirror pull failed. Registry unchanged. Check Docker and network access.')
+        save(env, re.sub(r'^REGISTRY=docker\.io$', 'REGISTRY=' + MIRROR, original, flags=re.M))
+        print('Project registry updated to ' + MIRROR)
+
+
 def up(quick=False):
+    if quick: quick_registry()
     settings=load()
     if not settings['external']:
         if not run('docker','network','ls','--filter','name=^mirza-ir-edge$','-q',capture=True):
