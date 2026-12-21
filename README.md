@@ -12,7 +12,7 @@
 
 </div>
 
-Mirza Connect checks PHP availability and tests Telegram access, either directly or through your own **VLESS XHTTP REALITY** tunnel. The [original MirzaBot installer](https://github.com/mahdiMGF2/mirzabot) handles your domain, BotFather token, admin ID, database, webhook and bot updates.
+Mirza Connect checks network access and PHP availability. It then tests Telegram directly or through your own **VLESS XHTTP REALITY** tunnel. The [original MirzaBot installer](https://github.com/mahdiMGF2/mirzabot) handles your domain, BotFather token, admin ID, database, webhook and bot updates.
 
 > [!WARNING]
 > **Already running Docker?** Stay on [legacy-docker](https://github.com/nonnoqteh/mirzabot-iran/tree/legacy-docker). Pulling `main` or running `mirza self-update` can remove the Docker management files. Follow the [Docker instructions](#docker-installations).
@@ -27,7 +27,20 @@ Review [official.sh](official.sh), [connect.py](connect.py) and the [upstream in
 curl -fsSL https://raw.githubusercontent.com/nonnoqteh/mirzabot-iran/main/official.sh | bash
 ```
 
-1. **Choose a connection.** After the PHP check, paste your VLESS link or press <kbd>Enter</kbd> for direct access. The link is visible on screen. Keep screenshots and recordings private.
+The installer checks DNS and outbound HTTPS for GitHub and the original installer, then refreshes your configured APT repositories. If a check fails, setup stops before installing packages. Once Git and Python are ready, the helper checks PHP availability. Direct access to Telegram is optional.
+
+<details>
+<summary>Run only the network and repository checks</summary>
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nonnoqteh/mirzabot-iran/main/official.sh | bash -s -- --check
+```
+
+This refreshes APT package lists as root without installing packages or changing DNS, mirrors or Telegram routing. It skips PHP and Telegram checks. If the initial download fails, the helper cannot run. Check access to `raw.githubusercontent.com` first.
+
+</details>
+
+1. **Choose a connection.** Paste your VLESS link or press <kbd>Enter</kbd> for direct access. The link is visible on screen. Keep screenshots and recordings private.
 2. **Confirm setup.** In tunnel mode, read the host-wide routing notice and press <kbd>Enter</kbd> to enable it. Once Telegram responds over HTTPS, press <kbd>Enter</kbd> to launch MirzaBot. Type `n` at either confirmation to cancel.
 3. **Finish in MirzaBot.** Choose **Install** and enter your domain, bot token and numeric admin ID. Send `/start` to your bot, then open `/panel` in Telegram to configure your store.
 
@@ -76,6 +89,8 @@ The helper looks for PHP 8.5.12+ or 8.4.27+ packages. MirzaBot installs PHP.
 
 | Symptom | Next step |
 |---|---|
+| DNS or HTTPS failed | Check the named host, system resolver, outbound TCP 443, system clock and CA certificates. |
+| APT refresh failed | Run `apt-get update --error-on=any` as root. Check the reported mirror, signature or lock error before retrying. |
 | PHP check failed | Check repository access and package versions. Run `python3 -I /opt/mirza-connect/connect.py check`, then retry the installer on a fresh host. |
 | Tunnel unavailable | Review `journalctl -u mirza-connect-xray -n 25 --no-pager` privately. Retry with `mirza-connect change`. Check routing after firewall or DNS changes. |
 | HTTPS works but the bot is silent | Check the inbound webhook separately. Verify DNS, TLS, port 443 and webhook errors in `mirza`. |
