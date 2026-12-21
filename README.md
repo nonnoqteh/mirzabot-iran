@@ -8,7 +8,7 @@
 [![Latest release](https://img.shields.io/github/v/release/nonnoqteh/mirzabot-iran?label=Release&color=238636)](https://github.com/nonnoqteh/mirzabot-iran/releases/latest)
 [![Ubuntu 24.04 LTS](https://img.shields.io/badge/Ubuntu-24.04%20LTS-E95420?logo=ubuntu&logoColor=white)](#compatibility)
 
-[Quick start](#quick-start) · [Commands](#commands) · [Troubleshooting](#troubleshooting) · [Support](#support) · [Security](SECURITY.md)
+[Quick start](#quick-start) · [3X-UI](#sharing-a-server-with-3x-ui) · [Commands](#commands) · [Troubleshooting](#troubleshooting) · [Support](#support) · [Security](SECURITY.md)
 
 </div>
 
@@ -19,7 +19,7 @@ Mirza Connect checks network access and PHP availability. It then tests Telegram
 
 ## Quick start
 
-Use a fresh **Ubuntu 24.04 LTS** server with systemd, curl and an interactive root SSH session. Point a dedicated domain at the server, keep TCP ports **80** and **443** free and reachable, and make sure the server can reach GitHub and package repositories directly.
+We recommend a dedicated **Ubuntu 24.04 LTS** server with systemd, curl and an interactive root SSH session. Point a dedicated domain at the server, keep TCP ports **80** and **443** free and reachable, and make sure the server can reach GitHub and package repositories directly.
 
 Review [official.sh](official.sh), [connect.py](connect.py) and the [upstream installer](https://github.com/mahdiMGF2/mirzabot/blob/main/install.sh) before running this command as root. It uses the current `main` branch.
 
@@ -27,7 +27,7 @@ Review [official.sh](official.sh), [connect.py](connect.py) and the [upstream in
 curl -fsSL https://raw.githubusercontent.com/nonnoqteh/mirzabot-iran/main/official.sh | bash
 ```
 
-The installer checks DNS and outbound HTTPS for GitHub and the original installer, then refreshes your configured APT repositories. If a check fails, setup stops before installing packages. Once Git and Python are ready, the helper checks PHP availability. Direct access to Telegram is optional.
+The installer checks local conflicts first. It then checks DNS and outbound HTTPS for GitHub and the original installer, then refreshes your configured APT repositories. If a check fails, setup stops before installing packages. Once Git and Python are ready, the helper checks PHP availability. Direct access to Telegram is optional.
 
 <details>
 <summary>Run only the network and repository checks</summary>
@@ -43,6 +43,31 @@ This refreshes APT package lists as root without installing packages or changing
 1. **Choose a connection.** Paste your VLESS link or press <kbd>Enter</kbd> for direct access. The link is visible on screen. Keep screenshots and recordings private.
 2. **Confirm setup.** In tunnel mode, read the host-wide routing notice and press <kbd>Enter</kbd> to enable it. Once Telegram responds over HTTPS, press <kbd>Enter</kbd> to launch MirzaBot. Type `n` at either confirmation to cancel.
 3. **Finish in MirzaBot.** Choose **Install** and enter your domain, bot token and numeric admin ID. Send `/start` to your bot, then open `/panel` in Telegram to configure your store.
+
+## Sharing a server with 3X-UI
+
+> [!CAUTION]
+> Shared hosting is experimental. The [upstream installer](https://github.com/mahdiMGF2/mirzabot/blob/main/install.sh) expects a fresh server. It can upgrade packages and change DNS, firewall, web and database settings. Use a separate VPS if downtime would affect customers.
+
+**Before installing MirzaBot**, run this read-only inspection as root. It skips APT, package installation, service changes and Telegram routing.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nonnoqteh/mirzabot-iran/main/official.sh | bash -s -- --check-host
+```
+
+| Result | What to do |
+|---|---|
+| `[BLOCK]` on TCP 80 or 443 | MirzaBot needs these ports for Apache and certificates. Check `ss -lntp` and Docker port mappings. A different domain alone cannot free a port. |
+| `[BLOCK]` on TCP 3306 or existing software | Preserve the existing database and web server. Use a separate host. |
+| `[WARN]` on TCP 19081 | Only tunnel mode needs `127.77.0.1:19081`. The connector checks the exact bind before setup. |
+| 3X-UI detected | Review the checklist below. The normal installer asks for `y` to continue. Pressing Enter cancels at this prompt. |
+
+1. Back up the panel database, certificates and server off-host. Verify that you can restore them and access the VPS console.
+2. Check the panel, subscription service, all inbounds including disabled ones, and certificate renewal jobs. For example, a panel on TCP 8443 and subscriptions on 2096 can leave 80 and 443 free. Keep a separate hostname for the bot.
+3. Review the [host-wide Telegram route](SECURITY.md#host-changes). It can affect the panel's own Telegram notifications. If you accept the risks, use the normal [quick start](#quick-start). The helper never edits panel accounts or moves inbounds.
+4. After setup, test the panel, an existing client, subscription refresh, certificate renewal settings and a bot reply. Check `mirza-connect status` if using the tunnel.
+
+Detection covers common x-ui paths, systemd, active IPv4/IPv6 TCP listeners and published ports on the default local Docker socket. Custom paths, stopped containers, rootless Docker, NAT rules and future port use can escape detection. A clean report cannot guarantee coexistence. On a server already running MirzaBot, its own ports will appear busy.
 
 ## Commands
 

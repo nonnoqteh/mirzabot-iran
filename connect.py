@@ -344,6 +344,14 @@ def consent():
     confirm('Enable the Telegram tunnel', 'ENABLE', 'Cancelled.')
 
 
+def check_bind(address, port):
+    try:
+        with socket.socket() as sock:
+            sock.bind((address,port))
+    except OSError as exc:
+        sys.exit(f'Cannot bind TCP {address}:{port} ({exc.strerror}). Check ss -lntp. No listener was stopped.')
+
+
 def setup():
     require(not any(p.exists() or p.is_symlink() for p in (CLI,UNIT/XRAY,UNIT/ROUTE,BIN,DATA)),
             'Existing connector detected. Use mirza-connect status, change or official.')
@@ -352,7 +360,7 @@ def setup():
     if data:
         consent()
         hosts_text(HOSTS.read_text(), True)
-        with socket.socket() as sock: sock.bind((LOCAL,PORT))
+        check_bind(LOCAL, PORT)
         if not shutil.which('nft'):
             run('apt-get','update',umask=0o022)
             run('apt-get','--no-remove','install','-y','nftables',umask=0o022)
@@ -379,8 +387,7 @@ def official():
                      Path('/root/confmirza'),Path('/var/lib/mysql'))),
             'Existing installation detected. Use the existing mirza command.')
     for port in (80,443,3306):
-        with socket.socket() as sock:
-            sock.bind(('0.0.0.0',port))
+        check_bind('0.0.0.0', port)
     if (DATA/'route-owned').exists():
         require(has_table(), 'Missing Telegram route. Run mirza-connect change.')
         test(True)
@@ -519,6 +526,8 @@ def main():
         if action=='uninstall': return uninstall()
         if action=='setup': return setup()
         if action=='official':
+            result = sp.run(['bash',str(ROOT/'official.sh'),'--resume-check'])
+            require(result.returncode == 0, 'Upstream installation stopped.')
             php_check()
             return official()
         if action=='change':

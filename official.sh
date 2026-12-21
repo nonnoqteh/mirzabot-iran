@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fresh hosts only. Preserve the terminal for both interactive installers.
+# Prefer a dedicated server. Preserve the terminal for both interactive installers.
 # Use the host resolver and the actual installation endpoints. No external
 # "is online" service, fixed DNS server or provider-specific mirror is needed.
 mirza_preflight() {
@@ -49,22 +49,122 @@ mirza_preflight() {
     echo '[OK] APT repository refresh completed.'
 }
 
+# Read-only checks. Never open the panel database or print container settings.
+mirza_listeners() {
+    local files=(/proc/net/tcp)
+    [[ ! -e /proc/net/tcp6 ]] || files+=(/proc/net/tcp6)
+    awk '$4=="0A" {split($2,a,":"); print a[2]}' "${files[@]}"
+}
+
+mirza_panel_present() {
+    [[ -e /usr/local/x-ui || -e /etc/x-ui || -e /usr/bin/x-ui ||
+       -e /etc/systemd/system/x-ui.service || -e /usr/lib/systemd/system/x-ui.service ]] ||
+        systemctl cat x-ui.service >/dev/null 2>&1
+}
+
+mirza_existing() {
+    local path
+    for path in /var/lib/mirza-ir /opt/mirzabot-iran /root/install.sh /root/confmirza \
+        /usr/local/bin/mirza /var/www/html/mirzaprobotconfig /var/lib/mysql \
+        /opt/marzban /var/lib/marzban /opt/hiddify-manager /opt/hiddify-config; do
+        if [[ -e $path || -L $path ]]; then
+            echo "[BLOCK] Existing installation at $path. Use a separate host or the existing manager."
+            return 1
+        fi
+    done
+}
+
+mirza_packages() {
+    dpkg-query -W -f='${db:Status-Status} ${Package}\n' |
+        awk '$1=="installed" && $2 ~ /^(apache2|nginx(-core|-full)?|phpmyadmin|(mysql|mariadb)-server(-[0-9.]+)?)$/ {print $2}'
+}
+
+mirza_containers() {
+    if [[ -S /var/run/docker.sock ]]; then
+        timeout 8s docker --host unix:///var/run/docker.sock ps --format '{{.Image}} {{.Ports}}'
+    fi
+}
+
+mirza_published() {
+    # Docker can group consecutive published ports into a single range.
+    awk -v wanted="$1" '{
+        for (i=2; i<=NF; i++) {
+            if ($i !~ /:[0-9]+(-[0-9]+)?->[0-9]+(-[0-9]+)?\/tcp,?$/) continue
+            sub(/->.*/, "", $i)
+            sub(/^.*:/, "", $i)
+            n=split($i, ports, "-")
+            if (ports[1]+0 <= wanted && wanted <= ports[n]+0) found=1
+        }
+    } END { exit !found }'
+}
+
+mirza_host_check() {
+    local mode=$1 listeners packages containers port hex failed=0 panel=0 answer
+    echo 'Checking local services and TCP ports...'
+    if mirza_panel_present; then panel=1; fi
+    listeners=$(mirza_listeners) || { echo '[BLOCK] Cannot inspect TCP listeners.'; return 1; }
+    packages=$(mirza_packages) || { echo '[BLOCK] Cannot inspect installed packages.'; return 1; }
+    containers=$(mirza_containers) || { echo '[BLOCK] Cannot inspect local Docker port mappings.'; return 1; }
+    if grep -Eiq '^[^ ]*(3x-ui|3xui|x-ui)' <<<"$containers"; then panel=1; fi
+    if (( panel )); then
+        echo '[WARN] Possible 3X-UI / x-ui installation detected. Shared hosting is experimental.'
+        echo 'Back up the panel and server first. Check inactive inbounds and certificate renewal ports.'
+        echo 'Mirza may upgrade packages and change DNS, Apache, UFW and database services.'
+        echo 'The optional Telegram route also affects other host applications using system DNS.'
+    else
+        echo '[INFO] No common 3X-UI markers found. Check custom installations manually.'
+    fi
+    if [[ -n $packages ]]; then
+        echo "[BLOCK] Conflicting installed packages: ${packages//$'\n'/ }"
+        failed=1
+    fi
+    mirza_existing || failed=1
+    for port in 80 443 3306 19081; do
+        printf -v hex '%04X' "$port"
+        if grep -Fxq "$hex" <<<"$listeners" ||
+            mirza_published "$port" <<<"$containers"; then
+            if [[ $port == 19081 ]]; then
+                echo '[WARN] TCP 19081 in use. Tunnel mode needs 127.77.0.1:19081. Direct mode does not.'
+            else
+                echo "[BLOCK] TCP $port in use. Inspect listeners with ss -lntp and Docker mappings."
+                failed=1
+            fi
+        else
+            echo "[OK] TCP $port has no detected listener or published mapping."
+        fi
+    done
+    if (( failed )); then
+        echo 'Use a separate host. No service was stopped or reconfigured.'
+        return 1
+    fi
+    if (( panel )) && [[ $mode != report ]]; then
+        read -r -p 'Proceed on this shared host after backup? [y/N] ' answer || return 1
+        [[ $answer == [yY] || $answer == [yY][eE][sS] ]] || { echo 'Cancelled.'; return 1; }
+    fi
+    echo 'No blocking conflict detected. The upstream installer performs its own checks.'
+}
+
 mirza_official() (
     set -Eeuo pipefail
     export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bin LC_ALL=C.UTF-8 LANGUAGE=en
     case "${1:-}" in
         '') exec </dev/tty ;;
-        --check) ;;
-        *) echo 'Usage: bash official.sh [--check]' >&2; exit 2 ;;
+        --check|--check-host) ;;
+        --resume-check) exec </dev/tty ;;
+        *) echo 'Usage: bash official.sh [--check|--check-host]' >&2; exit 2 ;;
     esac
     [[ $EUID == 0 ]] || { echo 'Run as root.'; exit 1; }
     . /etc/os-release
     [[ $ID == ubuntu && ( $VERSION_ID == 24.04 || $VERSION_ID == 26.04 ) && -d /run/systemd/system ]] ||
-        { echo 'Use a fresh Ubuntu 24.04 or 26.04 server with systemd.'; exit 1; }
+        { echo 'Use Ubuntu 24.04 or 26.04 server with systemd.'; exit 1; }
     if [[ ${1:-} == --check ]]; then
         mirza_preflight
         exit 0
     fi
+    case ${1:-} in
+        --check-host) mirza_host_check report; exit 0 ;;
+        --resume-check) mirza_host_check resume; exit 0 ;;
+    esac
     if [[ -e /var/lib/mirza-ir || -d /opt/mirzabot-iran ]]; then
         echo 'Docker edition detected. Keep using the Docker manager. No migration was attempted.'
         exit 1
@@ -78,16 +178,7 @@ mirza_official() (
         echo 'Use mirza-connect change if you need to replace a failed link.'
         exit 1
     fi
-    for path in /root/install.sh /root/confmirza /usr/local/bin/mirza /var/www/html/mirzaprobotconfig /var/lib/mysql; do
-        if [[ -e $path || -L $path ]]; then
-            echo "Existing installation or database found at $path. Stopping without changes."
-            exit 1
-        fi
-    done
-    if awk '$4=="0A" && $2 ~ /:(0050|01BB|0CEA)$/ {busy=1} END{exit !busy}' /proc/net/tcp /proc/net/tcp6; then
-        echo 'A web server or database is already listening. Use a fresh server.'
-        exit 1
-    fi
+    mirza_host_check install
     mirza_preflight
     cd /opt
     dir=/opt/mirza-connect

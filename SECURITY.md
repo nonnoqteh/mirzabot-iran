@@ -2,7 +2,7 @@
 
 Use GitHub private vulnerability reporting when available. Otherwise request a private contact channel. Never publish tokens, VLESS links, passwords, session cookies, backups or private logs. Replace exposed credentials. The connector displays the link during input and replacement.
 
-Use a dedicated host and trusted infrastructure. Review the helper and [original MirzaBot installer](https://github.com/mahdiMGF2/mirzabot) before running as root. The upstream script can update itself and manage packages, web services, databases and firewall settings. Its printed SHA-256 identifies the initial download only. The connector checks Xray against the digest published with the same release. Review upstream changes before updating.
+Prefer a dedicated host and trusted infrastructure. On a shared host, review the [3X-UI checklist](README.md#sharing-a-server-with-3x-ui) before proceeding. The read-only host check does not isolate applications or protect the panel from system-wide changes by the upstream installer. Review the helper and [original MirzaBot installer](https://github.com/mahdiMGF2/mirzabot) before running as root. The upstream script can update itself and manage packages, web services, databases and firewall settings. Its printed SHA-256 identifies the initial download only. The connector checks Xray against the digest published with the same release. Review upstream changes before updating.
 
 ## Host changes
 
