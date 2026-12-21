@@ -39,11 +39,49 @@ panel_check
                 r = subprocess.run(['bash','-c',script,'test',case],capture_output=True)
                 self.assertEqual(r.returncode == 0, case == 'ready')
 
+    def test_custom_domain(self):
+        script = LIB + """
+timeout() { [[ $4 != missing.example.com ]]; }
+panel_domain Bot.example.com
+"""
+        for bad in ('BOT.example.COM', 'https://p.test', 'p.test:443', 'p.test/path',
+                    '-p.test', 'p-.test', 'a'*64+'.test', 'missing.example.com', ''):
+            r = subprocess.run(['bash','-eu','-c',script],input=bad+'\nAdmin.Example.net\n',
+                               capture_output=True, text=True, check=True)
+            self.assertEqual(r.stdout.strip(), 'admin.example.net')
+
+    def test_port_choice(self):
+        script = LIB + """
+ss() { if [[ $3 == 'sport = :8443' && $1 == -H ]]; then echo busy; fi; }
+panel_port
+"""
+        for value in ('', '22', '80', '443', '2096', '3306', '19081', '65536', '1+1', '-1', '0001', '0'):
+            r = subprocess.run(['bash','-eu','-c',script],input=value+'\n9443\n',
+                               capture_output=True, text=True, check=True)
+            self.assertEqual(r.stdout.strip(), '9443')
+        self.assertEqual(subprocess.check_output(['bash','-c',LIB+'ss() { :; }; panel_port'],
+                                                 input='\n', text=True).strip(), '8443')
+
+    def test_certificate_scope(self):
+        script = LIB + """
+certbot() { if [[ $1 == plugins ]]; then echo '* apache'; else echo "$*"; fi; }
+systemctl() { :; }
+apt-get() { exit 2; }
+panel_certificate bot.example.org "$1"
+"""
+        for name in ('BOT.example.org','admin.example.net'):
+            r = subprocess.run(['bash','-euo','pipefail','-c',script,'test',name],
+                               text=True,capture_output=True)
+            self.assertEqual(r.returncode == 0, name == 'admin.example.net')
+            if not r.returncode:
+                self.assertIn('--cert-name admin.example.net -d admin.example.net',r.stdout)
+                self.assertNotIn('bot.example.org',r.stdout)
+
     def test_tls_gate(self):
         for valid in (True, False):
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
-                live = root/'etc/letsencrypt/live/bot.example.org'
+                live = root/'etc/letsencrypt/live/panel.example.org'
                 live.mkdir(parents=True)
                 for name in ('fullchain.pem','privkey.pem'):
                     (live/name).write_text('fixture')
@@ -52,9 +90,9 @@ panel_check
                 binary = root/'usr/local/x-ui/x-ui'
                 binary.parent.mkdir(parents=True)
                 binary.write_text('#!/bin/bash\nif [[ $1 == cert ]]; then exit 0; fi\n'
-                                  'echo "port: 8443"\n' + (f'echo "cert: {live}/fullchain.pem"\necho "key: {live}/privkey.pem"\n' if valid else ''))
+                                  'echo "port: 9443"\n' + (f'echo "cert: {live}/fullchain.pem"\necho "key: {live}/privkey.pem"\n' if valid else ''))
                 binary.chmod(0o700)
-                (root/'sanaei.sh').write_text('test -f "'+tmp+'/etc/systemd/system/x-ui.service.d/00-mirza-gate.conf" || exit 1\n'
+                (root/'sanaei.sh').write_text('test "$XUI_PANEL_PORT" = 9443 || exit 1\ntest -f "'+tmp+'/etc/systemd/system/x-ui.service.d/00-mirza-gate.conf" || exit 1\n'
                     'printf "XUI_WEB_BASE_PATH=abc\\nXUI_USERNAME=test\\nXUI_ACCESS_URL=http://example.org\\n" > "'+tmp+'/etc/x-ui/install-result.env"')
                 script = LIB.replace('/etc/',tmp+'/etc/').replace('/usr/local/x-ui',tmp+'/usr/local/x-ui')
                 script += '''
@@ -62,9 +100,15 @@ work=$1
 state=$1
 systemctl() { echo "$*" >> "$work/events"; }
 curl() { return 0; }
-install_panel bot.example.org
+install_panel panel.example.org 9443
 '''
                 r = subprocess.run(['bash','-euo','pipefail','-c',script,'test',tmp],capture_output=True)
                 self.assertEqual(r.returncode == 0, valid, r.stderr)
                 self.assertEqual('start x-ui.service' in (root/'events').read_text(), valid)
                 self.assertEqual((root/'etc/systemd/system/x-ui.service.d/00-mirza-gate.conf').exists(), not valid)
+
+                if valid:
+                    self.assertIn('https://panel.example.org:9443/abc/', r.stdout.decode())
+                    hook = (root/'etc/letsencrypt/renewal-hooks/deploy/mirza-xui').read_text()
+                    self.assertIn(str(live), hook)
+                    self.assertNotIn('bot.example.org', hook)
