@@ -106,3 +106,33 @@ This project provides an English installer and documentation. The upstream bot a
 The build fetches the commit in [UPSTREAM](UPSTREAM). The [build overlay](runtime/prepare.py) loads private settings outside the web root, configures optional proxy support, TLS checks, secure sessions, writable queue paths and scheduled jobs. Automatic Telegram backup uploads are disabled. Keep encrypted off-server backups of SQL, private settings and storage.
 
 Distributed under AGPL-3.0-or-later. Preserve the upstream [LICENSE](LICENSE), [NOTICE](NOTICE) and author links. Make the corresponding source and modifications available to users of your installation. Keep runtime secrets out of Git.
+
+## Server manager
+
+New quick installs register the `mirza` command. On an existing root-owned installation, first review the changes on GitHub, then run as root.
+
+```bash
+cd /opt/mirzabot-iran && git pull --ff-only && python3 -I manage.py link && mirza
+```
+
+If another program already owns that command, use `python3 -I /opt/mirzabot-iran/manage.py menu`. Opening the menu leaves your bot and webhook unchanged. On a working deployment, skip **Install or resume**. Choose **Status** to check the bot, or **Check upstream version** to compare commits.
+
+| Command | Behavior |
+|---|---|
+| `mirza check` | Compare the installed MirzaBot reference with upstream main. |
+| `mirza update` | Review the commit and type UPDATE to build and migrate. |
+| `mirza self-update` | Fetch installer changes and show the diff summary. Type INSTALLER to fast-forward a clean main branch. Reopen the menu afterwards. |
+| `mirza backup` / `mirza verify` | Create an SQL backup or test a fresh backup in a temporary database. |
+| `mirza restore` | Select a pre-update snapshot, then type RESTORE to replace the active bot image, SQL and storage with a restored copy. Current connection settings stay in place. |
+| `mirza recover` | After an interrupted migration, type RECOVER to reconnect the previous volumes and image. |
+| `mirza proxy` | Replace an existing XHTTP link. The previous configuration is reapplied if the identity check fails. |
+| `mirza status` / `mirza logs` | Check health or read recent private container logs. |
+| `mirza restart` / `mirza password` | Restart the stack with confirmation or change the web admin password. |
+
+### Before updating
+
+Automatic application migration supports **standalone Caddy only**. Use a maintenance window. Keep encrypted off-host backups and enough space for another image, a second database, storage and compressed snapshots. The candidate is the current upstream main commit, which may be unreleased. Review it before allowing new code to access credentials. No update runs on a timer.
+
+The installer builds the candidate and checks the overlay, PHP syntax and Apache configuration before stopping services. During migration, scheduled bot jobs pause. The manager preserves the old image and volumes, copies private settings and archives SQL and storage under `/var/lib/mirza-ir/snapshots/`. It restores into fresh volumes, runs schema setup and checks Telegram identity before reopening Caddy. A failed migration or HTTPS check triggers a rollback attempt. If interrupted, inspect the state before running `mirza recover`. An outage or rollback can affect messages or writes made during that window. Test /start and /panel after every update.
+
+Snapshots include secrets. They are separate from rotating SQL backups. Local restore requires the retained Docker image and matching bot, domain and admin. It can revert panel passwords, webhook secrets and transaction data. Review those settings before resuming sales. Keep prior volumes, images and snapshots until you have verified the new deployment. They consume disk space and are not pruned automatically. Do not use Docker volume pruning or `down -v`. See [operations](docs/operations.md) for standalone SQL recovery.

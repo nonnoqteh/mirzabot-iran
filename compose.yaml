@@ -21,7 +21,7 @@ services:
       timeout: 4s
       retries: 36
   mirza-ir-web:
-    image: mirza-ir-web:0.1
+    image: ${MIRZA_IMAGE:-mirza-ir-web:0.1}
     build:
       context: .
       args:
@@ -70,7 +70,9 @@ networks:
     external: true
     name: ${EDGE_NETWORK}
 volumes:
-  db: {}
-  storage: {}
+  db:
+    name: ${MIRZA_DB:-mirza-ir_db}
+  storage:
+    name: ${MIRZA_STORAGE:-mirza-ir_storage}
   certs: {}
   caddy-config: {}

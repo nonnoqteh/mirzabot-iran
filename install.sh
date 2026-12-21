@@ -71,6 +71,7 @@ bootstrap_mirza() (
     [[ $(git remote get-url origin) == "$repo" && -z $(git status --porcelain) ]] || fail 'Check local repository changes.'
     echo '[3/4] Bot setup'
     python3 -I manage.py quick
+    python3 -I manage.py link || echo "Use python3 manage.py menu"
     echo '[4/4] Done'
 )
 bootstrap_mirza

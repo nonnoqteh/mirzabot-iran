@@ -111,3 +111,26 @@ class PanelPassword(unittest.TestCase):
             manage.set_panel_password()
         self.tty().write.assert_not_called()
         self.save.assert_not_called()
+
+
+class Manager(unittest.TestCase):
+    def test_release_settings(self):
+        ref='b'*40
+        old='STATE=/private\nREGISTRY=docker.io\nCOMPOSE_PROFILES=standalone,xray\nMIRZA_IMAGE=old\n'
+        env=manage.release_env(old,'app:next','new_db','new_storage',ref)
+        self.assertIn('COMPOSE_PROFILES=standalone,xray',env)
+        self.assertEqual(env.count('MIRZA_IMAGE='),1)
+        self.assertIn('MIRZA_REF='+ref,env)
+        self.assertNotIn('old',env)
+        with self.assertRaises(SystemExit):
+            manage.release_env(old,'x','y','z','main')
+
+    def test_cancel_before_build(self):
+        with patch.object(manage,'upstream',return_value='b'*40), patch.object(manage,'current_ref',return_value='a'*40), patch.object(manage,'load',return_value={'external':False}), patch('builtins.input',return_value=''), patch.object(manage,'build_release') as build:
+            with self.assertRaises(SystemExit): manage.update()
+            build.assert_not_called()
+
+    def test_current(self):
+        with patch.object(manage,'upstream',return_value='a'*40), patch.object(manage,'current_ref',return_value='a'*40), patch.object(manage,'build_release') as build:
+            manage.update()
+            build.assert_not_called()
