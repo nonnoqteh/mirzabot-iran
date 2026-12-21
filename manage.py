@@ -73,10 +73,26 @@ def load():
     return json.loads(CONFIG.read_text())
 
 
-def ask_password():
-    pw=getpass.getpass('Admin password (14-72 bytes): ')
-    check(14<=len(pw.encode())<=72 and pw==getpass.getpass('Repeat: '),'Invalid password or mismatch')
-    return pw.encode()
+def set_panel_password():
+    with open('/dev/tty', 'w', encoding='utf-8') as terminal:
+        while True:
+            password = getpass.getpass('Admin password (14-72 bytes, Enter to generate): ')
+            generated = not password
+            if generated:
+                password = secrets.token_urlsafe(18)
+            elif not 14 <= len(password.encode()) <= 72 or '\x00' in password:
+                print('Use 14-72 bytes and no null characters.', file=terminal)
+                continue
+            elif password != getpass.getpass('Repeat: '):
+                print('Passwords do not match. Try again.', file=terminal)
+                continue
+            control('password', data=password.encode())
+            if generated:
+                print('Save this password now. It will only be shown once.', file=terminal)
+                print(password, file=terminal, flush=True)
+            save(STATE/'panel-ready', 'ok')
+            print('Web panel password updated.', file=terminal)
+            return
 
 
 def prompt(label,valid,hidden=False):
@@ -196,8 +212,7 @@ def up(quick=False):
     control('init')
     marker=STATE/'panel-ready'
     if settings['panel'] and not marker.exists():
-        control('password',data=ask_password())
-        save(marker,'ok')
+        set_panel_password()
     if settings['external']:
         print('Merge this new site into your Caddyfile, validate and reload:')
         print((STATE/'Caddyfile').read_text())
@@ -344,7 +359,7 @@ def main():
             dc('ps')
             control('status')
             print('SQL backups:',len(list((STATE/'backups').glob('db-*.sql.gz'))))
-        if action=='password': control('password',data=ask_password())
+        if action=='password': set_panel_password()
         if action=='backup': backup()
         if action=='verify': verify()
         if action=='timers': timers()

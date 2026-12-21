@@ -23,8 +23,10 @@ For a sudo account, replace the last part with `| sudo bash`.
 | Bot domain | A hostname such as `bot.example.org`, without a scheme or path |
 | Telegram admin ID | Your numeric Telegram user ID |
 | BotFather token | The token from [BotFather](https://t.me/BotFather). Input is hidden. |
-| Enable the web panel? | Press Enter for Telegram only. Enter `y` for web access and set a separate 14-72 byte password when prompted. |
+| Enable the web panel? | Press Enter for Telegram only. Enter `y` for web access and choose a password at the next password prompt. |
 | VLESS XHTTP REALITY link | Paste your private link at the hidden prompt or press Enter for direct access. |
+
+At the **Admin password** prompt, press Enter to generate a random 24-character password. The installer shows it once in the terminal after saving it. Store it in your password manager and keep it out of screenshots and session recordings. To choose your own password, enter 14-72 bytes and repeat it. You can retry without rebuilding. To reset an existing password, run `python3 /opt/mirzabot-iran/manage.py password` as root. Updating the installer alone leaves your password unchanged.
 
 The installer checks dependencies, builds the containers, requests a TLS certificate, tests webhook access controls, verifies a database backup, enables scheduled jobs and registers the webhook. A different existing webhook URL stops registration.
 

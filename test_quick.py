@@ -76,3 +76,38 @@ class Registry(unittest.TestCase):
                     manage.quick_registry()
                 self.assertEqual(images.call_count,count)
                 self.assertEqual(self.env.read_text(),self.original)
+
+
+class PanelPassword(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import mock_open
+        self.tty=mock_open()
+        self.control=Mock()
+        self.save=Mock()
+        for change in (patch('builtins.open',self.tty),patch('manage.control',self.control),
+                       patch('manage.save',self.save)):
+            change.start()
+            self.addCleanup(change.stop)
+
+    def test_generate(self):
+        with patch('getpass.getpass',return_value=''), patch('sys.stdout') as out:
+            manage.set_panel_password()
+            out.write.assert_not_called()
+        value=self.control.call_args.kwargs['data'].decode()
+        self.assertRegex(value,r'^[A-Za-z0-9_-]{24}$')
+        self.assertEqual(self.tty().write.call_args_list.count(call(value)),1)
+        self.save.assert_called_once_with(manage.STATE/'panel-ready','ok')
+
+    def test_retry_custom(self):
+        v='a'*16
+        with patch('getpass.getpass',side_effect=['short','a'*73,v,'wrong',v,v]):
+            manage.set_panel_password()
+        self.control.assert_called_once_with('password',data=v.encode())
+        self.assertNotIn(call(v),self.tty().write.call_args_list)
+
+    def test_failed_write(self):
+        self.control.side_effect=manage.sp.CalledProcessError(1,'docker')
+        with patch('getpass.getpass',return_value=''),self.assertRaises(manage.sp.CalledProcessError):
+            manage.set_panel_password()
+        self.tty().write.assert_not_called()
+        self.save.assert_not_called()
