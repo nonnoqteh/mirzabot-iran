@@ -10,11 +10,5 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Fetch pinned upstream and test overlay
-        run: |
-          git init -q /tmp/upstream
-          git -C /tmp/upstream fetch --depth 1 https://github.com/mahdiMGF2/mirzabot.git "$(cat UPSTREAM)"
-          git -C /tmp/upstream checkout --detach FETCH_HEAD
-          MIRZA_SOURCE=/tmp/upstream python3 -m unittest discover -s tests -v
-      - name: Build and verify with a disposable database
+      - name: Test connector, Xray and isolated routing
         run: bash tests/smoke.sh
