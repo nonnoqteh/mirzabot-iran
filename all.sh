@@ -130,6 +130,24 @@ install_panel() {
     echo 'Manage with x-ui and mirza. Configure inbounds and store settings separately.'
 }
 
+prepare_finish() {
+    local state=$1 answer
+    if [[ -e $state || -L $state ]]; then
+        [[ -d $state && ! -L $state && $(stat -c '%u:%a' "$state") == 0:700 ]] ||
+            { echo "Unsafe setup directory. Expected a root-owned directory with mode 700 at $state." >&2; return 1; }
+        return 0
+    fi
+    [[ -d /root/confmirza && -x /usr/local/bin/mirza ]] ||
+        { echo 'No native MirzaBot installation detected. Finish MirzaBot first.' >&2; return 1; }
+    echo 'Existing MirzaBot detected. Only the official 3X-UI installer and panel TLS setup will run.'
+    echo 'Back up this host first. Setup can install packages and reload Apache through Certbot.'
+    read -r -p 'Add 3X-UI to this server? [Y/n] ' answer || return 1
+    case ${answer,,} in
+        ''|y|yes) mkdir -m 700 "$state" ;;
+        *) echo 'Cancelled. No panel changes made.'; return 1 ;;
+    esac
+}
+
 duo() (
     set -Eeuo pipefail
     export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bin LC_ALL=C.UTF-8
@@ -140,7 +158,7 @@ duo() (
     cd /root
     umask 022
     exec 8>/run/mirza-duo.lock
-    flock -n 8 || exit 1
+    flock -n 8 || { echo 'Another combined installation is running.'; exit 1; }
     state=/root/mirza-duo
     config=/var/www/html/mirzaprobotconfig/config.php
     panel_check
@@ -155,7 +173,7 @@ duo() (
     case "$*" in
         '')
             [[ ! -e $state && ! -e /opt/mirza-connect && ! -e /usr/local/bin/mirza-connect ]] ||
-                { echo 'Setup already started. See README for recovery.'; exit 1; }
+                { echo 'If MirzaBot is installed, run all.sh with --finish to add 3X-UI.'; exit 1; }
             download https://raw.githubusercontent.com/nonnoqteh/mirzabot-iran/8836b7fa46219d573c9531f8614e20736af52acf/official.sh \
                 "$work/official.sh" 83c9d91da3a6a91b6a511165ee8b77d2693b84e1300c6bfdd0707be517db8ef9
             bash "$work/official.sh" --check-host
@@ -167,16 +185,17 @@ duo() (
             echo 'Choose Install in Mirza. Exit its menu with 0 after setup to continue automatically.'
             bash "$work/official.sh"
             ;;
-        --finish) [[ -d $state && ! -L $state ]] || exit 1 ;;
-        *) exit 2 ;;
+        --finish) echo "Checking existing MirzaBot before adding 3X-UI..." ;;
+        *) echo 'Usage: bash all.sh [--finish]'; exit 2 ;;
     esac
     [[ -s $config ]] || { echo 'Finish Mirza first, then use --finish.'; exit 1; }
-    systemctl is-active --quiet apache2.service
+    systemctl is-active --quiet apache2.service || { echo 'Apache is inactive. Check MirzaBot before continuing.'; exit 1; }
     if command -v mirza-connect >/dev/null; then mirza-connect status; fi
     domain=$(bot_domain "$config") || { echo 'Could not read the bot domain.'; exit 1; }
     curl -q -sS --noproxy '*' --resolve "$domain:443:127.0.0.1" --max-time 15 "https://$domain/" -o /dev/null
     panel_check
     echo "MirzaBot hostname: $domain"
+    if [[ ${1:-} == --finish ]]; then prepare_finish "$state"; fi
     panel=$(panel_domain "$domain") || exit 1
     port=$(panel_port) || exit 1
     echo "Panel endpoint: https://$panel:$port. Restrict this port to trusted admin IPs."

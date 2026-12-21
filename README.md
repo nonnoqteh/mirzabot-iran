@@ -7,7 +7,7 @@
 [![Installer checks](https://github.com/nonnoqteh/mirzabot-iran/actions/workflows/check.yml/badge.svg)](https://github.com/nonnoqteh/mirzabot-iran/actions/workflows/check.yml)
 [![Ubuntu 24.04 LTS](https://img.shields.io/badge/Ubuntu-24.04%20LTS-E95420?logo=ubuntu&logoColor=white)](#install-both)
 
-[Install both](#install-both) · [MirzaBot only](#mirzabot-only) · [Management](#management) · [Recovery](#recovery) · [Support](#support)
+[Install both](#install-both) · [Add 3X-UI](#add-3x-ui) · [MirzaBot only](#mirzabot-only) · [Management](#management) · [Recovery](#recovery) · [Support](#support)
 
 </div>
 
@@ -36,6 +36,16 @@ curl -fsSL https://raw.githubusercontent.com/nonnoqteh/mirzabot-iran/main/all.sh
 3. **3X-UI** — Enter the panel hostname without a scheme, port or path. Press Enter for **8443** or type a free port such as `9443`. Save the final HTTPS URL and generated credentials privately.
 
 Test `/start` in Telegram and sign in to 3X-UI. Create inbounds in the panel, then connect the panel and configure your store through `/panel` in Telegram. The VLESS link is only for outbound Telegram access.
+
+## Add 3X-UI
+
+Already installed MirzaBot using `official.sh`? Back up the server, point a second hostname to it and run this command on Ubuntu 24.04. It checks the native bot installation, Apache, bot HTTPS and any installed connector. It stops if panel files already exist.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nonnoqteh/mirzabot-iran/main/all.sh | bash -s -- --finish
+```
+
+Press Enter to confirm when prompted, then enter the panel hostname and port. MirzaBot and the tunnel are not reinstalled. You can also use this command to resume an interrupted combined setup before 3X-UI was installed.
 
 ## MirzaBot only
 
@@ -71,12 +81,8 @@ Back up first. Check disabled inbounds, custom listeners and certificate renewal
 ## Recovery
 
 - **Telegram connection failed** — Run `mirza-connect change`, then `mirza-connect official` if the MirzaBot installer has not started. For an interrupted MirzaBot installation, run `mirza`.
-- **Panel certificate failed** — Check both DNS records and public TCP 80. Once MirzaBot HTTPS works, resume the combined setup below. This requires the original setup marker and stops if panel files exist.
+- **Panel certificate failed** — Check both DNS records and public TCP 80. Once MirzaBot HTTPS works, retry [Add 3X-UI](#add-3x-ui).
 - **Panel files already exist** — Check `/root/mirza-duo/panel.log` privately. It can contain passwords and API tokens. Verify TLS before starting the panel.
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/nonnoqteh/mirzabot-iran/main/all.sh | bash -s -- --finish
-```
 
 ## Support
 
